@@ -21,6 +21,8 @@ setup(
         "websocket-client>=1.5.1",
         "python-dateutil>=2.8.2",
         "pytz>=2023.3",
+        "fastapi>=0.110",
+        "uvicorn[standard]>=0.29",
     ],
     entry_points={
         "console_scripts": [

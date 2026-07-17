@@ -1,212 +1,129 @@
 # IQ Option API
 
-A Python wrapper for IQ Option API - trade binary options, digital options, forex, stocks, commodities, crypto, ETFs and more.
+> A Python wrapper for the IQ Option trading platform — binary options, digital options, forex, stocks, commodities, crypto, and ETFs.
+
+## Table of Contents
+
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Project Structure](#project-structure)
+- [Documentation](#documentation)
+- [Trading Application](#trading-application)
+- [SMS Verification](#sms-verification)
+- [OTC Market Switching](#otc-market-switching)
+- [Disclaimer](#disclaimer)
+- [License](#license)
 
 ## Installation
 
-### Method 1: Install from PyPI
 ```bash
 pip install iqoptionapi
 ```
 
-### Method 2: Install from source
+Or install from source:
+
 ```bash
-git clone https://github.com/Lu-Yi-Hsun/iqoptionapi.git
-cd iqoptionapi
+git clone https://github.com/your-username/iq-machine-learning.git
+cd iq-machine-learning
 pip install -r requirements.txt
 pip install -e .
 ```
 
-## Dependencies
-- pylint
-- requests
-- websocket-client (>=1.6.4)
+**Dependencies:** `requests`, `websocket-client>=1.6.4`
 
 ## Quick Start
 
 ```python
 from iqoptionapi.stable_api import IQ_Option
-import time
 import logging
 
-# Enable logging (optional)
-logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(message)s')
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
 
-# Connect to IQ Option
-api = IQ_Option("your_email", "your_password")
-connection_status, reason = api.connect()
+api = IQ_Option("your_email@example.com", "your_password")
+connected, reason = api.connect()
 
-if connection_status:
-    print("Connection successful")
-else:
+if not connected:
     print(f"Connection failed: {reason}")
     exit(1)
 
-# Check if asset is open
-print("Asset open status:", api.get_all_open_time()["forex"]["EURUSD"]["open"])
-
-# Get balance
-balance_type = "PRACTICE"  # or "REAL"
-api.change_balance(balance_type)
+# Switch to practice account
+api.change_balance("PRACTICE")
 print(f"Balance: {api.get_balance()}")
 
-# Place a binary option trade
-asset = "EURUSD"
-amount = 1
-action = "call"  # or "put"
-duration = 1  # minute
+# Check if an asset is open
+print("EURUSD open:", api.get_all_open_time()["forex"]["EURUSD"]["open"])
 
-success, order_id = api.buy(amount, asset, action, duration)
+# Place a binary option trade
+success, order_id = api.buy(amount=1, active="EURUSD", direction="call", expirations_mode=1)
 if success:
-    print(f"Trade placed successfully. Order ID: {order_id}")
-else:
-    print("Trade failed")
+    print(f"Trade placed. Order ID: {order_id}")
+```
+
+## Project Structure
+
+```
+iq-machine-learning/
+├── iqoptionapi/                  # Python API wrapper library
+│   ├── stable_api.py             # Main entry point
+│   ├── http/                     # REST communication
+│   └── ws/                       # WebSocket real-time streams
+├── iqoption_startup_project/     # Ready-to-run trading application
+│   ├── iqoption_startup/
+│   │   ├── strategies/           # Bollinger Bands + Martingale
+│   │   ├── api/                  # Connection management
+│   │   ├── utils/                # Shared helpers
+│   │   └── cli.py                # Command-line interface
+│   ├── tests/
+│   └── examples/
+├── docs/                         # Full API reference (MkDocs)
+└── tests/                        # Library-level tests
 ```
 
 ## Documentation
 
-### New Documentation
-https://lu-yi-hsun.github.io/iqoptionapi/
+Full API reference: https://lu-yi-hsun.github.io/iqoptionapi/
 
-### Old Documentation (Not Supported)
-https://github.com/Lu-Yi-Hsun/iqoptionapi_private/blob/master/old_document.md
+Covered topics: account management, binary options, digital options, forex/stocks/crypto/ETFs, candles/real-time data, and [trading strategies](docs/strategies/).
 
-## Supported Features
-- Binary Options
-- Digital Options
-- Forex
-- Stocks
-- Commodities
-- Cryptocurrencies
-- ETFs
-- Asset information
-- Real-time candles
-- Historical data
-- Technical indicators
+## Trading Application
 
-## External Resources
-- IQ Option Robot: https://npt-life.com/iq-option-robot
-- IQ Option API (private version): https://npt-life.com/iq-option-api
-- Olymptrade API: https://npt-life.com/olymptrade-api
-
-# IQ Option API
-The best IQ Option API for Python
-
-## Table of Contents
-- [Installation](#installation)
-- [Features](#features)
-- [Usage](#usage)
-- [SMS Verification](#sms-verification)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
-- [License](#license)
-
-## Installation
-```bash
-pip install -U git+https://github.com/Lu-Yi-Hsun/iqoptionapi.git
-```
-
-## Features
-- Connect to IQ Option API
-- Support for binary options, digital options, forex, stocks, commodities, crypto, and ETFs
-- Real-time data
-- Historical data
-- Account management
-- Trading operations
-- SMS verification support
-- Automatic switching to OTC markets when regular markets are closed (e.g., EURUSD to EURUSD-OTC)
-
-## Usage
-```python
-from iqoptionapi.stable_api import IQ_Option
-import time
-import logging
-
-logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(message)s')
-
-# Connect to IQ Option
-iqoption = IQ_Option("email", "password")
-check, reason = iqoption.connect()
-
-if check:
-    print("Connection successful")
-
-    # Get balance
-    balance = iqoption.get_balance()
-    print(f"Balance: {balance}")
-
-    # Place a trade
-    iqoption.buy(1, "EURUSD", "call", 1)
-else:
-    print(f"Connection failed: {reason}")
-```
+`iqoption_startup_project/` is a complete trading application with a CLI, Bollinger Bands strategy, and a Martingale risk simulator. See its [README](iqoption_startup_project/README.md) for setup and usage.
 
 ## SMS Verification
-The API now supports SMS verification. When IQ Option requires verification, the API will:
 
-1. Detect the verification requirement
-2. Prompt you to enter the verification code sent to your phone
-3. Submit the code and continue the connection process
+When IQ Option requires SMS verification during login, the API handles it automatically:
 
-Example of handling SMS verification:
+1. Detects the verification requirement
+2. Prompts you to enter the code sent to your phone
+3. Submits the code and completes the connection
+
 ```python
-from iqoptionapi.stable_api import IQ_Option
-
-# Connect to IQ Option
-iqoption = IQ_Option("email", "password")
-check, reason = iqoption.connect()
-
-# If verification is required, you'll be prompted to enter the code
-# The API will handle the verification process automatically
-
-if check:
-    print("Connection successful")
-    # Continue with your trading operations
-else:
-    print(f"Connection failed: {reason}")
+api = IQ_Option("email", "password")
+connected, reason = api.connect()
+# If verification is needed, you will be prompted in the terminal
 ```
 
-## Automatic OTC Market Switching
-The API now automatically switches to OTC (Over-The-Counter) markets when regular markets are closed. This is particularly useful for trading EURUSD, which is no longer available in regular forex markets but is available as EURUSD-OTC in binary and turbo markets.
+## OTC Market Switching
 
-When you try to trade EURUSD and it's not available, the API will:
-1. Check if EURUSD is available in the regular market
-2. If not, check if EURUSD-OTC is available
-3. Automatically switch to EURUSD-OTC if it's available
+When regular markets are closed, the API can automatically switch to OTC equivalents (e.g., `EURUSD` → `EURUSD-OTC`).
 
-This feature works with the following methods:
-- `buy()` - For binary options
-- `buy_digital_spot()` - For digital options
-- `buy_by_raw_expirations()` - For custom expiration times
-
-Example:
 ```python
-from iqoptionapi.stable_api import IQ_Option
-import logging
+# Enable OTC fallback in logging to see when switching occurs
+logging.basicConfig(level=logging.INFO)
 
-# Enable logging to see when switching occurs
-logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+api = IQ_Option("email", "password")
+api.connect()
 
-# Connect to IQ Option
-iqoption = IQ_Option("email", "password")
-check, reason = iqoption.connect()
-
-if check:
-    # Place a trade with EURUSD
-    # If EURUSD is not available but EURUSD-OTC is, it will automatically switch
-    success, order_id = iqoption.buy(1, "EURUSD", "call", 1)
-
-    if success:
-        print(f"Trade placed successfully. Order ID: {order_id}")
-    else:
-        print("Trade failed")
+# Will auto-switch to EURUSD-OTC if EURUSD is unavailable
+success, order_id = api.buy(1, "EURUSD", "call", 1)
 ```
 
-## Documentation
-For more detailed documentation, please refer to the [docs](docs) directory.
+Supported methods: `buy()`, `buy_digital_spot()`, `buy_by_raw_expirations()`
 
-## Contributing
-Contributions are welcome! Please feel free to submit a Pull Request.
+## Disclaimer
+
+Trading financial instruments involves substantial risk of loss. This project is provided for educational and research purposes only. Past performance does not guarantee future results. Never trade with money you cannot afford to lose.
 
 ## License
-This project is licensed under the MIT License - see the LICENSE file for details.
+
+MIT License — see [LICENSE](LICENSE) for details.

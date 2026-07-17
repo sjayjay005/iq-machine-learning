@@ -9,14 +9,14 @@ from iqoptionapi.stable_api import IQ_Option
 
 logger = logging.getLogger(__name__)
 
-def connect_to_iqoption(email, password, max_retries=1):
+def connect_to_iqoption(email, password, max_retries=3):
     """
     Connect to IQ Option API with retry mechanism
 
     Args:
         email (str): IQ Option account email
         password (str): IQ Option account password
-        max_retries (int): Maximum number of connection attempts (default: 1)
+        max_retries (int): Maximum number of connection attempts (default: 3)
 
     Returns:
         IQ_Option: API instance if connection successful, None otherwise

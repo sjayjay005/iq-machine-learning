@@ -1,21 +1,11 @@
 """
-IQ Option API Command Line Interface
-
-This module provides a command-line interface for the IQ Option API.
+IQ Option trading CLI: run a strategy session in the terminal or launch the
+web dashboard.
 """
-import os
 import logging
-from dotenv import load_dotenv
 
-from .api.connection import connect_to_iqoption
-from .utils.helpers import (
-    get_balance, display_available_assets, place_binary_option_trade, 
-    check_trade_result
-)
-from .strategies.martingale import run_strategy as run_martingale_strategy
 from .strategies.bollinger_bands import run_strategy as run_bollinger_bands_strategy
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -26,82 +16,47 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+MARKET_MENU = {
+    "1": ("otc", "OTC (always available)"),
+    "2": ("blitz", "Blitz/Turbo (OTC assets, 1-min trades)"),
+    "3": ("digital", "Digital Options (OTC assets, fixed expiry)"),
+    "4": ("forex", "Forex/Regular (non-OTC, Mon-Fri only)"),
+}
+
+
+def _pick_market_type():
+    print("\n=== Select Market Type ===")
+    for key, (_, label) in MARKET_MENU.items():
+        print(f"{key}. {label}")
+    choice = input("\nEnter market type (1-4): ").strip()
+    if choice not in MARKET_MENU:
+        print("Invalid selection. Defaulting to OTC.")
+        return "otc"
+    return MARKET_MENU[choice][0]
+
+
 def main():
-    """Main function to demonstrate IQ Option API usage"""
-    # Load environment variables
-    load_dotenv()
+    """Main entry point for the IQ Option trading CLI."""
+    print("\n=== IQ Option Trading ===")
+    print("1. Run Bollinger Bands strategy (live account/practice)")
+    print("2. Run Bollinger Bands strategy (demo simulation, no credentials)")
+    print("3. Launch web dashboard")
+    print("4. Exit")
 
-    # Get credentials from environment variables
-    email = os.getenv("IQ_OPTION_EMAIL")
-    password = os.getenv("IQ_OPTION_PASSWORD")
-
-    if not email or not password:
-        logger.error("Email or password not set in .env file")
-        print("Please create a .env file with your credentials (see .env.example)")
-        return
-
-    # Connect to IQ Option with retry mechanism (3 attempts)
-    api = connect_to_iqoption(email, password, max_retries=3)
-    if not api:
-        return
-
-    # Get trading settings from environment variables
-    balance_type = os.getenv("DEFAULT_BALANCE_TYPE", "PRACTICE")
-    default_asset = os.getenv("DEFAULT_ASSET", "EURUSD")
-    default_amount = float(os.getenv("DEFAULT_AMOUNT", "1"))
-    default_duration = int(os.getenv("DEFAULT_DURATION", "1"))
-
-    # Get balance
-    balance = get_balance(api, balance_type)
-
-    # Display available assets
-    display_available_assets(api)
-
-    # Simple menu
-    print("\n=== IQ Option Trading Demo ===")
-    print(f"1. Place a CALL trade on {default_asset}")
-    print(f"2. Place a PUT trade on {default_asset}")
-    print("3. Run Martingale Strategy Simulator")
-    print("4. Run Bollinger Bands Strategy")
-    print("5. Exit")
-
-    choice = input("\nEnter your choice (1-5): ")
+    choice = input("\nEnter your choice (1-4): ").strip()
 
     if choice == "1":
-        success, order_id = place_binary_option_trade(
-            api, default_asset, default_amount, "call", default_duration
-        )
-        if success:
-            print(f"Waiting {default_duration} minute(s) for trade to expire...")
-            import time
-            time.sleep(default_duration * 60)
-            result, profit = check_trade_result(api, order_id)
-            print(f"Trade result: {result.upper()} (Profit/Loss: {profit})")
-
+        run_bollinger_bands_strategy(_pick_market_type())
     elif choice == "2":
-        success, order_id = place_binary_option_trade(
-            api, default_asset, default_amount, "put", default_duration
-        )
-        if success:
-            print(f"Waiting {default_duration} minute(s) for trade to expire...")
-            import time
-            time.sleep(default_duration * 60)
-            result, profit = check_trade_result(api, order_id)
-            print(f"Trade result: {result.upper()} (Profit/Loss: {profit})")
-
+        run_bollinger_bands_strategy(_pick_market_type(), demo=True)
     elif choice == "3":
-        # Run the martingale strategy simulator
-        run_martingale_strategy()
-
+        from .web.server import serve
+        serve()
     elif choice == "4":
-        # Run the Bollinger Bands strategy
-        run_bollinger_bands_strategy()
-
-    elif choice == "5":
         print("Exiting...")
-
     else:
         print("Invalid choice")
+
 
 if __name__ == "__main__":
     main()

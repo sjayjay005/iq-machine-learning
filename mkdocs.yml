@@ -75,3 +75,7 @@ nav:
   - digital: digital/digital.md
   - foreign exchange futures: fef/fef.md
   - candle: candle/candle.md
+  - strategies:
+    - Overview: strategies/index.md
+    - Bollinger Bands: strategies/bollinger-bands.md
+    - Martingale: strategies/martingale.md

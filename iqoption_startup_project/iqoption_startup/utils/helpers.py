@@ -1,23 +1,39 @@
 """
-IQ Option API Utility Functions
+IQ Option API utility functions: asset/instrument availability, balance,
+candles, payouts, pre-trade checks, and trade-failure tracking.
 
-This module provides common utility functions for working with the IQ Option API.
-
-The module includes functions for trading with different instrument types (binary, digital, blitz/turbo)
-with automatic switching between instrument types if one is not available for trading.
-
-Key functions:
-- place_binary_option_trade: Place a binary option trade (prefers binary options)
-- place_digital_option_trade: Place a digital option trade (prefers digital options)
-- place_blitz_option_trade: Place a blitz/turbo option trade (prefers turbo options)
-- switch_to_available_instrument: Helper function to find an available instrument
+Trade placement lives in iqoption_startup.execution.trader; the old helper
+names are still importable from here for compatibility.
 """
 import os
-import time
 import logging
+import threading
 from datetime import datetime
+from collections import defaultdict, Counter
 
 logger = logging.getLogger(__name__)
+
+# Global dictionary to track trade failures
+_trade_failures = defaultdict(list)
+_trade_failures_lock = threading.Lock()  # Lock for thread safety
+
+# Old import sites expect trade placement here; forward to execution.trader
+# lazily to avoid a circular import (trader imports the checks below).
+_MOVED_TO_TRADER = {
+    "place_binary_option_trade",
+    "place_blitz_option_trade",
+    "place_digital_option_trade",
+    "place_option_trade",
+    "check_trade_result",
+}
+
+
+def __getattr__(name):
+    if name in _MOVED_TO_TRADER:
+        from ..execution import trader
+        return getattr(trader, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 def check_asset_open(api, asset, market_type=None):
     """
@@ -44,10 +60,16 @@ def check_asset_open(api, asset, market_type=None):
                 logger.warning(f"Asset {asset} not found in {market_type} market")
                 return False
 
-        # Otherwise check all markets
+        # Only iterate known market types — skip keys like "underlying" that aren't market dicts
+        known_markets = {"binary", "turbo", "digital", "forex"}
         for market in all_assets:
+            if market not in known_markets:
+                continue
             if asset in all_assets[market]:
-                is_open = all_assets[market][asset]["open"]
+                asset_data = all_assets[market][asset]
+                if not isinstance(asset_data, dict):
+                    continue
+                is_open = asset_data.get("open", False)
                 logger.info(f"Asset {asset} in {market} market is {'open' if is_open else 'closed'}")
                 return is_open
 
@@ -59,6 +81,7 @@ def check_asset_open(api, asset, market_type=None):
         # This allows the strategy to attempt to trade even if we can't check asset status
         logger.warning(f"Assuming asset {asset} is open due to error checking status")
         return True
+
 
 def switch_to_available_instrument(api, asset, preferred_instruments=None):
     """
@@ -74,34 +97,61 @@ def switch_to_available_instrument(api, asset, preferred_instruments=None):
     Returns:
         tuple: (asset_name, instrument_type) - The asset name and instrument type to use
     """
+    # Get configuration from environment variables
+    allow_otc = os.getenv("ALLOW_OTC_TRADING", "True").lower() == "true"
+    prefer_forex = os.getenv("PREFER_FOREX", "True").lower() == "true"
+
+    # Handle invalid asset name
+    if asset == "underlying" or not asset:
+        logger.warning(f"Invalid asset name: '{asset}'. Switching to default asset.")
+        asset = os.getenv("DEFAULT_ASSET", "EURUSD")
+
     if preferred_instruments is None:
-        preferred_instruments = ["binary", "turbo", "digital"]
+        if prefer_forex:
+            # If forex is preferred, prioritize forex instruments
+            preferred_instruments = ["forex", "binary", "turbo", "digital"]
+        else:
+            preferred_instruments = ["binary", "turbo", "digital", "forex"]
 
     try:
         all_assets = api.get_all_open_time()
 
-        # Check if the asset is available in any of the preferred instruments
+        # First check if the asset is available in any of the preferred instruments
         for instrument in preferred_instruments:
+            # Skip if the instrument type is not in all_assets
+            if instrument not in all_assets:
+                continue
+
             # Check regular version
-            if instrument in all_assets and asset in all_assets[instrument]:
-                if all_assets[instrument][asset]["open"]:
+            if asset in all_assets[instrument]:
+                asset_data = all_assets[instrument][asset]
+                if isinstance(asset_data, dict) and asset_data.get("open", False):
                     logger.info(f"Asset {asset} is available in {instrument} market")
                     return asset, instrument
 
-            # Check OTC version
-            otc_asset = f"{asset}-OTC"
-            if instrument in all_assets and otc_asset in all_assets[instrument]:
-                if all_assets[instrument][otc_asset]["open"]:
-                    logger.info(f"Switching to OTC version: {otc_asset} in {instrument} market")
-                    return otc_asset, instrument
+            # Check OTC version if allowed
+            if allow_otc:
+                otc_asset = f"{asset}-OTC"
+                if otc_asset in all_assets[instrument]:
+                    otc_data = all_assets[instrument][otc_asset]
+                    if isinstance(otc_data, dict) and otc_data.get("open", False):
+                        logger.info(f"Switching to OTC version: {otc_asset} in {instrument} market")
+                        return otc_asset, instrument
 
         # If we get here, try to find any open asset in the preferred instruments
         for instrument in preferred_instruments:
-            if instrument in all_assets:
-                for available_asset in all_assets[instrument]:
-                    if all_assets[instrument][available_asset]["open"]:
-                        logger.info(f"Switching to available asset: {available_asset} in {instrument} market")
-                        return available_asset, instrument
+            if instrument not in all_assets:
+                continue
+
+            for available_asset in all_assets[instrument]:
+                # Skip OTC assets if not allowed
+                if "-OTC" in available_asset and not allow_otc:
+                    continue
+
+                asset_data = all_assets[instrument][available_asset]
+                if isinstance(asset_data, dict) and asset_data.get("open", False):
+                    logger.info(f"Switching to available asset: {available_asset} in {instrument} market")
+                    return available_asset, instrument
 
         # If we get here, no suitable asset was found
         logger.warning(f"No suitable asset found in any of the preferred instruments: {preferred_instruments}")
@@ -111,6 +161,7 @@ def switch_to_available_instrument(api, asset, preferred_instruments=None):
         # Return the original asset and first preferred instrument as fallback
         logger.warning(f"Using original asset {asset} with {preferred_instruments[0]} due to error checking availability")
         return asset, preferred_instruments[0]
+
 
 def get_balance(api, balance_type="PRACTICE"):
     """
@@ -128,257 +179,6 @@ def get_balance(api, balance_type="PRACTICE"):
     logger.info(f"{balance_type} balance: {balance}")
     return balance
 
-def place_binary_option_trade(api, asset, amount, action, duration, preferred_instruments=None):
-    """
-    Place a binary option trade with retry mechanism and instrument switching
-
-    Args:
-        api (IQ_Option): API instance
-        asset (str): Asset name (e.g., "EURUSD")
-        amount (float): Trade amount
-        action (str): Trade direction ("call" or "put")
-        duration (int): Trade duration in minutes
-        preferred_instruments (list, optional): List of preferred instrument types in order of preference
-                                               (e.g., ["binary", "turbo", "digital"])
-                                               Defaults to ["binary", "turbo", "digital"]
-
-    Returns:
-        tuple: (success status, order id)
-    """
-    logger.info(f"Placing {action} trade on {asset} for {amount} with {duration}m expiry")
-
-    # Ensure balance_id is set by checking and changing balance if needed
-    balance_type = os.getenv("DEFAULT_BALANCE_TYPE", "PRACTICE")
-    current_balance_mode = api.get_balance_mode()
-
-    if current_balance_mode != balance_type:
-        logger.warning(f"Balance mode mismatch. Current: {current_balance_mode}, Expected: {balance_type}")
-        logger.info(f"Changing balance mode to {balance_type}")
-        api.change_balance(balance_type)
-        time.sleep(1)  # Give the API time to process the change
-
-    # Use the switch_to_available_instrument function to find an available instrument
-    if preferred_instruments is None:
-        preferred_instruments = ["binary", "turbo", "digital"]
-
-    asset, instrument_type = switch_to_available_instrument(api, asset, preferred_instruments)
-    logger.info(f"Using asset {asset} in {instrument_type} market")
-
-    # Try to place the trade with retries
-    max_retries = 3
-    retry_delay = 2  # seconds
-
-    for attempt in range(max_retries):
-        try:
-            # Use different methods based on the instrument type
-            if instrument_type == "digital":
-                success, order_id = api.buy_digital_spot(asset, amount, action, duration)
-            else:  # binary or turbo
-                success, order_id = api.buy(amount, asset, action, duration)
-
-            if success:
-                logger.info(f"Trade placed successfully on {instrument_type}. Order ID: {order_id}")
-                return success, order_id
-            else:
-                error_msg = order_id if order_id else "Unknown error"
-                logger.error(f"Trade failed: {error_msg}")
-
-                if attempt < max_retries - 1:
-                    logger.info(f"Retrying in {retry_delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                    time.sleep(retry_delay)
-                    retry_delay *= 2  # Exponential backoff
-                else:
-                    logger.error(f"Failed to place trade after {max_retries} attempts")
-                    return False, None
-        except Exception as e:
-            logger.error(f"Exception during trade placement: {str(e)}")
-            if attempt < max_retries - 1:
-                logger.info(f"Retrying in {retry_delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                time.sleep(retry_delay)
-                retry_delay *= 2  # Exponential backoff
-            else:
-                logger.error(f"Failed to place trade after {max_retries} attempts")
-                return False, None
-
-    return False, None
-
-def place_blitz_option_trade(api, asset, amount, action, duration, preferred_instruments=None):
-    """
-    Place a blitz (turbo) option trade with retry mechanism and instrument switching
-
-    Args:
-        api (IQ_Option): API instance
-        asset (str): Asset name (e.g., "EURUSD")
-        amount (float): Trade amount
-        action (str): Trade direction ("call" or "put")
-        duration (int): Trade duration in minutes
-        preferred_instruments (list, optional): List of preferred instrument types in order of preference
-                                               (e.g., ["turbo", "binary", "digital"])
-                                               Defaults to ["turbo", "binary", "digital"]
-
-    Returns:
-        tuple: (success status, order id)
-    """
-    logger.info(f"Placing blitz {action} trade on {asset} for {amount} with {duration}m expiry")
-
-    # Ensure balance_id is set by checking and changing balance if needed
-    balance_type = os.getenv("DEFAULT_BALANCE_TYPE", "PRACTICE")
-    current_balance_mode = api.get_balance_mode()
-
-    if current_balance_mode != balance_type:
-        logger.warning(f"Balance mode mismatch. Current: {current_balance_mode}, Expected: {balance_type}")
-        logger.info(f"Changing balance mode to {balance_type}")
-        api.change_balance(balance_type)
-        time.sleep(1)  # Give the API time to process the change
-
-    # Use the switch_to_available_instrument function to find an available instrument
-    if preferred_instruments is None:
-        preferred_instruments = ["turbo", "binary", "digital"]
-
-    asset, instrument_type = switch_to_available_instrument(api, asset, preferred_instruments)
-    logger.info(f"Using asset {asset} in {instrument_type} market")
-
-    # Try to place the trade with retries
-    max_retries = 3
-    retry_delay = 2  # seconds
-
-    for attempt in range(max_retries):
-        try:
-            # Use different methods based on the instrument type
-            if instrument_type == "digital":
-                success, order_id = api.buy_digital_spot(asset, amount, action, duration)
-            else:  # binary or turbo
-                success, order_id = api.buy(amount, asset, action, duration)
-
-            if success:
-                logger.info(f"Trade placed successfully on {instrument_type}. Order ID: {order_id}")
-                return success, order_id
-            else:
-                error_msg = order_id if order_id else "Unknown error"
-                logger.error(f"Trade failed: {error_msg}")
-
-                if attempt < max_retries - 1:
-                    logger.info(f"Retrying in {retry_delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                    time.sleep(retry_delay)
-                    retry_delay *= 2  # Exponential backoff
-                else:
-                    logger.error(f"Failed to place trade after {max_retries} attempts")
-                    return False, None
-        except Exception as e:
-            logger.error(f"Exception during trade placement: {str(e)}")
-            if attempt < max_retries - 1:
-                logger.info(f"Retrying in {retry_delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                time.sleep(retry_delay)
-                retry_delay *= 2  # Exponential backoff
-            else:
-                logger.error(f"Failed to place trade after {max_retries} attempts")
-                return False, None
-
-    return False, None
-
-def place_digital_option_trade(api, asset, amount, action, duration, preferred_instruments=None):
-    """
-    Place a digital option trade with retry mechanism and instrument switching
-
-    Args:
-        api (IQ_Option): API instance
-        asset (str): Asset name (e.g., "EURUSD")
-        amount (float): Trade amount
-        action (str): Trade direction ("call" or "put")
-        duration (int): Trade duration in minutes
-        preferred_instruments (list, optional): List of preferred instrument types in order of preference
-                                               (e.g., ["digital", "binary", "turbo"])
-                                               Defaults to ["digital", "binary", "turbo"]
-
-    Returns:
-        tuple: (success status, order id)
-    """
-    logger.info(f"Placing digital {action} trade on {asset} for {amount} with {duration}m expiry")
-
-    # Ensure balance_id is set by checking and changing balance if needed
-    balance_type = os.getenv("DEFAULT_BALANCE_TYPE", "PRACTICE")
-    current_balance_mode = api.get_balance_mode()
-
-    if current_balance_mode != balance_type:
-        logger.warning(f"Balance mode mismatch. Current: {current_balance_mode}, Expected: {balance_type}")
-        logger.info(f"Changing balance mode to {balance_type}")
-        api.change_balance(balance_type)
-        time.sleep(1)  # Give the API time to process the change
-
-    # Use the switch_to_available_instrument function to find an available instrument
-    if preferred_instruments is None:
-        preferred_instruments = ["digital", "binary", "turbo"]
-
-    asset, instrument_type = switch_to_available_instrument(api, asset, preferred_instruments)
-    logger.info(f"Using asset {asset} in {instrument_type} market")
-
-    # Try to place the trade with retries
-    max_retries = 3
-    retry_delay = 2  # seconds
-
-    for attempt in range(max_retries):
-        try:
-            # Use different methods based on the instrument type
-            if instrument_type == "digital":
-                success, order_id = api.buy_digital_spot(asset, amount, action, duration)
-            else:  # binary or turbo
-                success, order_id = api.buy(amount, asset, action, duration)
-
-            if success:
-                logger.info(f"Trade placed successfully on {instrument_type}. Order ID: {order_id}")
-                return success, order_id
-            else:
-                error_msg = order_id if order_id else "Unknown error"
-                logger.error(f"Trade failed: {error_msg}")
-
-                if attempt < max_retries - 1:
-                    logger.info(f"Retrying in {retry_delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                    time.sleep(retry_delay)
-                    retry_delay *= 2  # Exponential backoff
-                else:
-                    logger.error(f"Failed to place trade after {max_retries} attempts")
-                    return False, None
-        except Exception as e:
-            logger.error(f"Exception during trade placement: {str(e)}")
-            if attempt < max_retries - 1:
-                logger.info(f"Retrying in {retry_delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                time.sleep(retry_delay)
-                retry_delay *= 2  # Exponential backoff
-            else:
-                logger.error(f"Failed to place trade after {max_retries} attempts")
-                return False, None
-
-    return False, None
-
-def check_trade_result(api, order_id):
-    """
-    Check the result of a trade
-
-    Args:
-        api (IQ_Option): API instance
-        order_id (int): Order ID
-
-    Returns:
-        tuple: (result, profit/loss)
-    """
-    logger.info(f"Checking result for order {order_id}")
-
-    # Wait for the order to be processed
-    while api.get_async_order(order_id) is None:
-        logger.info("Waiting for order to be processed...")
-        time.sleep(1)
-
-    result = api.check_win_v3(order_id)
-
-    if result > 0:
-        logger.info(f"Trade won! Profit: {result}")
-        return "win", result
-    elif result == 0:
-        logger.info("Trade ended in a tie")
-        return "tie", result
-    else:
-        logger.info(f"Trade lost. Loss: {result}")
-        return "lose", result
 
 def get_candles(api, asset, timeframe, count, end_time=None):
     """
@@ -397,7 +197,6 @@ def get_candles(api, asset, timeframe, count, end_time=None):
     if end_time is None:
         end_time = datetime.now()
 
-    # Convert to timestamp in milliseconds
     end_timestamp = int(end_time.timestamp())
 
     logger.info(f"Getting {count} candles for {asset} with {timeframe}s timeframe")
@@ -405,6 +204,7 @@ def get_candles(api, asset, timeframe, count, end_time=None):
 
     logger.info(f"Retrieved {len(candles)} candles")
     return candles
+
 
 def check_payout(api, asset, duration):
     """
@@ -419,43 +219,172 @@ def check_payout(api, asset, duration):
         float: Payout percentage
     """
     logger.info(f"Checking payout for {asset} with {duration}m expiry")
+
+    def _binary_fallback():
+        all_profit = api.get_all_profit()
+        if asset in all_profit:
+            # all_profit is a nested dict with keys "binary" and "turbo"
+            for market in ("binary", "turbo"):
+                if market in all_profit[asset]:
+                    return all_profit[asset][market] * 100  # Convert to percentage
+        logger.warning(f"Could not get payout for {asset}")
+        return 0
+
     try:
         # Try to get digital profit (payout)
         payout = api.get_digital_current_profit(asset, duration)
         if payout is False:
-            # Fallback to binary options profit
-            all_profit = api.get_all_profit()
-            if asset in all_profit:
-                # all_profit is a nested dict with keys "binary" and "turbo"
-                if "binary" in all_profit[asset]:
-                    payout = all_profit[asset]["binary"] * 100  # Convert to percentage
-                elif "turbo" in all_profit[asset]:
-                    payout = all_profit[asset]["turbo"] * 100  # Convert to percentage
-                else:
-                    payout = 0
-                    logger.warning(f"Could not get payout for {asset} (no binary or turbo data)")
-            else:
-                payout = 0
-                logger.warning(f"Could not get payout for {asset}")
+            payout = _binary_fallback()
     except Exception as e:
         logger.error(f"Error getting payout: {str(e)}")
-        # Fallback to binary options profit
-        all_profit = api.get_all_profit()
-        if asset in all_profit:
-            # all_profit is a nested dict with keys "binary" and "turbo"
-            if "binary" in all_profit[asset]:
-                payout = all_profit[asset]["binary"] * 100  # Convert to percentage
-            elif "turbo" in all_profit[asset]:
-                payout = all_profit[asset]["turbo"] * 100  # Convert to percentage
-            else:
-                payout = 0
-                logger.warning(f"Could not get payout for {asset} (no binary or turbo data)")
-        else:
-            payout = 0
-            logger.warning(f"Could not get payout for {asset}")
+        payout = _binary_fallback()
 
     logger.info(f"Payout for {asset}: {payout}%")
     return payout
+
+
+def track_trade_failure(asset, reason, details=None):
+    """
+    Track a trade failure with its reason and details
+
+    Args:
+        asset (str): Asset name
+        reason (str): Reason for failure (e.g., "asset_closed", "connection_error", "unknown_error")
+        details (str, optional): Additional details about the failure
+    """
+    with _trade_failures_lock:
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        _trade_failures[asset].append({
+            "timestamp": timestamp,
+            "reason": reason,
+            "details": details or "No details provided"
+        })
+    logger.warning(f"Trade failure tracked: {asset} - {reason} - {details or 'No details'}")
+
+
+def get_trade_failure_stats(asset=None):
+    """
+    Get statistics on trade failures
+
+    Args:
+        asset (str, optional): Asset name to filter by. If None, returns stats for all assets.
+
+    Returns:
+        dict: Statistics on trade failures
+    """
+    with _trade_failures_lock:
+        if asset:
+            failures = _trade_failures.get(asset, [])
+            reasons = Counter([f["reason"] for f in failures])
+            return {
+                "asset": asset,
+                "total_failures": len(failures),
+                "reasons": dict(reasons),
+                "failures": failures
+            }
+        else:
+            all_stats = {}
+            all_reasons = Counter()
+            total_failures = 0
+
+            for asset_name, failures in _trade_failures.items():
+                reasons = Counter([f["reason"] for f in failures])
+                all_reasons.update(reasons)
+                total_failures += len(failures)
+                all_stats[asset_name] = {
+                    "total_failures": len(failures),
+                    "reasons": dict(reasons)
+                }
+
+            return {
+                "total_failures": total_failures,
+                "reasons": dict(all_reasons),
+                "assets": all_stats
+            }
+
+
+def pre_trade_check(api, asset, amount, balance_type=None):
+    """
+    Perform pre-trade checks to ensure the trade can be placed
+
+    Args:
+        api (IQ_Option): API instance
+        asset (str): Asset name
+        amount (float): Trade amount
+        balance_type (str, optional): Balance type ("PRACTICE" or "REAL")
+
+    Returns:
+        tuple: (is_valid, reason)
+    """
+    # Check if API is connected
+    if not api.check_connect():
+        return False, "connection_lost"
+
+    # Check if asset is open for trading
+    if not check_asset_open(api, asset):
+        return False, "asset_closed"
+
+    # Check if balance is sufficient
+    if balance_type is None:
+        balance_type = os.getenv("DEFAULT_BALANCE_TYPE", "PRACTICE")
+
+    try:
+        balance = get_balance(api, balance_type)
+        if balance < amount:
+            return False, "insufficient_balance"
+    except Exception as e:
+        logger.error(f"Error checking balance: {str(e)}")
+        return False, "balance_check_error"
+
+    return True, "ok"
+
+
+def display_trade_failure_stats():
+    """
+    Display statistics on trade failures to help diagnose issues
+    """
+    stats = get_trade_failure_stats()
+
+    if stats["total_failures"] == 0:
+        print("\n=== No Trade Failures Recorded ===")
+        return
+
+    print("\n=== Trade Failure Statistics ===")
+    print(f"Total failures: {stats['total_failures']}")
+
+    print("\nFailure reasons:")
+    for reason, count in sorted(stats["reasons"].items(), key=lambda x: x[1], reverse=True):
+        print(f"  {reason}: {count} occurrences")
+
+    print("\nFailures by asset:")
+    for asset, asset_stats in sorted(stats["assets"].items(), key=lambda x: x[1]["total_failures"], reverse=True):
+        print(f"\n  {asset}: {asset_stats['total_failures']} failures")
+        print("  Reasons:")
+        for reason, count in sorted(asset_stats["reasons"].items(), key=lambda x: x[1], reverse=True):
+            print(f"    {reason}: {count} occurrences")
+
+    print("\nRecommendations based on failures:")
+    recommendations = []
+
+    if stats["reasons"].get("connection_lost", 0) > 0:
+        recommendations.append("- Check your internet connection stability")
+    if stats["reasons"].get("insufficient_balance", 0) > 0:
+        recommendations.append("- Ensure your account has sufficient balance for trading")
+    if stats["reasons"].get("market_closed", 0) > 0 or stats["reasons"].get("asset_closed", 0) > 0:
+        recommendations.append("- Try trading during market hours or use OTC assets")
+    if stats["reasons"].get("asset_switched", 0) > 0:
+        recommendations.append("- Some assets were switched to alternatives. Check if your preferred assets are available")
+    if stats["reasons"].get("api_error", 0) > 0:
+        recommendations.append("- API errors detected. The IQ Option API might be experiencing issues")
+    if stats["total_failures"] > 0:
+        recommendations.append("- Consider using different assets or trading at different times")
+
+    if recommendations:
+        for rec in recommendations:
+            print(rec)
+    else:
+        print("  No specific recommendations available")
+
 
 def display_available_assets(api):
     """

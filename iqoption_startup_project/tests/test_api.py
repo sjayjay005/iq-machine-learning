@@ -31,25 +31,27 @@ class TestApiConnection(unittest.TestCase):
         mock_api.get_profile_ansyc.assert_called_once()
         mock_api.get_balances.assert_called_once()
 
+    @patch('iqoption_startup.api.connection.time.sleep')
     @patch('iqoption_startup.api.connection.IQ_Option')
-    def test_connect_failure(self, mock_iq_option):
-        """Test failed connection to IQ Option API."""
+    def test_connect_failure(self, mock_iq_option, mock_sleep):
+        """Test failed connection to IQ Option API (retries then gives up)."""
         # Setup mock
         mock_api = MagicMock()
         mock_api.connect.return_value = (False, "Invalid credentials")
         mock_iq_option.return_value = mock_api
 
         # Call the function
-        result = connect_to_iqoption("test@example.com", "wrong_password")
+        result = connect_to_iqoption("test@example.com", "wrong_password", max_retries=3)
 
         # Assertions
         self.assertIsNone(result)
         mock_iq_option.assert_called_once_with("test@example.com", "wrong_password")
-        mock_api.connect.assert_called_once()
+        self.assertEqual(mock_api.connect.call_count, 3)
 
+    @patch('iqoption_startup.api.connection.time.sleep')
     @patch('iqoption_startup.api.connection.IQ_Option')
-    def test_connect_check_failure(self, mock_iq_option):
-        """Test connection check failure."""
+    def test_connect_check_failure(self, mock_iq_option, mock_sleep):
+        """Test connection check failure (retries then gives up)."""
         # Setup mock
         mock_api = MagicMock()
         mock_api.connect.return_value = (True, "")
@@ -57,13 +59,12 @@ class TestApiConnection(unittest.TestCase):
         mock_iq_option.return_value = mock_api
 
         # Call the function
-        result = connect_to_iqoption("test@example.com", "password")
+        result = connect_to_iqoption("test@example.com", "password", max_retries=3)
 
         # Assertions
         self.assertIsNone(result)
         mock_iq_option.assert_called_once_with("test@example.com", "password")
-        mock_api.connect.assert_called_once()
-        mock_api.check_connect.assert_called_once()
+        self.assertEqual(mock_api.connect.call_count, 3)
 
     @patch('iqoption_startup.api.connection.IQ_Option')
     @patch('iqoption_startup.api.connection.time.sleep')

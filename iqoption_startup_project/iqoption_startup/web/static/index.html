@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IQ Option Trading Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Trading Dashboard</h1>
+    <span id="statusPill" class="pill">idle</span>
+    <span id="demoPill" class="pill demo" hidden>DEMO</span>
+    <span id="modePill" class="pill" hidden></span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <button data-view="live" class="active">Live</button>
+      <button data-view="chart">Chart</button>
+      <button data-view="history">History</button>
+      <button data-view="analytics">Analytics</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- LIVE -->
+    <section id="view-live" class="view active">
+      <div class="controls">
+        <label>Market
+          <select id="cfgMarket">
+            <option value="otc">OTC</option>
+            <option value="blitz">Blitz (1m)</option>
+            <option value="digital">Digital</option>
+            <option value="forex">Forex</option>
+          </select>
+        </label>
+        <label>Amount
+          <input id="cfgAmount" type="number" min="1" step="1" value="1">
+        </label>
+        <label>Max trades
+          <input id="cfgMaxTrades" type="number" min="1" step="1" value="15">
+        </label>
+        <label>Min payout %
+          <input id="cfgMinPayout" type="number" min="0" max="100" step="1" value="70">
+        </label>
+        <label class="check">
+          <input id="cfgDemo" type="checkbox" checked> Demo simulation
+        </label>
+        <label>Demo speed
+          <input id="cfgSpeed" type="number" min="1" max="600" step="1" value="60">
+        </label>
+        <button id="btnStart" class="primary">Start session</button>
+        <button id="btnStop" class="danger" disabled>Stop</button>
+      </div>
+
+      <div class="tiles">
+        <div class="tile"><div class="label">Balance</div>
+          <div class="value" id="tBalance">–</div>
+          <div class="sub" id="tBalanceSub"></div></div>
+        <div class="tile"><div class="label">Session P/L</div>
+          <div class="value" id="tPl">–</div>
+          <div class="sub" id="tPlSub"></div></div>
+        <div class="tile"><div class="label">Win rate</div>
+          <div class="value" id="tWinRate">–</div>
+          <div class="sub" id="tRecord"></div></div>
+        <div class="tile"><div class="label">Trades</div>
+          <div class="value" id="tTrades">–</div>
+          <div class="sub">of daily limit</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Balance — this session</h2>
+          <div class="chart-box" id="balanceChart"><div class="empty">No session yet</div></div>
+        </div>
+        <div class="card">
+          <h2>Live events</h2>
+          <div id="feed"><div class="empty">Waiting for events…</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Monitored assets — latest analysis</h2>
+        <div id="assetTable"><div class="empty">Start a session to see live signals</div></div>
+      </div>
+
+      <div class="card">
+        <h2>Martingale levels</h2>
+        <div id="martingaleTable"><div class="empty">No open positions yet</div></div>
+      </div>
+    </section>
+
+    <!-- CHART -->
+    <section id="view-chart" class="view">
+      <div class="controls">
+        <label>Asset
+          <select id="chartAsset"></select>
+        </label>
+        <label>Timeframe
+          <select id="chartTf">
+            <option value="60">1 min</option>
+            <option value="120" selected>2 min</option>
+            <option value="300">5 min</option>
+          </select>
+        </label>
+        <button id="btnChartRefresh" class="primary">Refresh</button>
+      </div>
+      <div class="card">
+        <div class="legend">
+          <span><span class="sw" style="background:var(--good)"></span>Up candle</span>
+          <span><span class="sw" style="background:var(--critical)"></span>Down candle</span>
+          <span><span class="sw" style="background:var(--series-1)"></span>Bollinger bands (7–21 adaptive)</span>
+          <span>▲ / ▼ trade markers</span>
+        </div>
+        <div class="chart-box" id="candleChart"><div class="empty">Pick an asset</div></div>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section id="view-history" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Sessions</h2>
+          <div id="sessionsTable"><div class="empty">No sessions recorded</div></div>
+        </div>
+        <div class="card">
+          <h2>Recent trades</h2>
+          <div id="tradesTable"><div class="empty">No trades recorded</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANALYTICS -->
+    <section id="view-analytics" class="view">
+      <div class="tiles">
+        <div class="tile"><div class="label">All-time trades</div><div class="value" id="aTrades">–</div></div>
+        <div class="tile"><div class="label">All-time win rate</div><div class="value" id="aWinRate">–</div><div class="sub" id="aRecord"></div></div>
+        <div class="tile"><div class="label">All-time P/L</div><div class="value" id="aPl">–</div></div>
+      </div>
+      <div class="card">
+        <h2>Cumulative P/L</h2>
+        <div class="chart-box" id="cumChart"><div class="empty">No settled trades yet</div></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>P/L by asset</h2>
+          <div class="chart-box" id="assetPlChart"><div class="empty">No data</div></div>
+        </div>
+        <div class="card">
+          <h2>Win rate by hour of day</h2>
+          <div class="chart-box" id="hourChart"><div class="empty">No data</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Win rate by signal strength</h2>
+        <div class="chart-box" id="strengthChart"><div class="empty">No data</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
