@@ -11,7 +11,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from .events import EventType
+from ..domain.events import EventType
 
 logger = logging.getLogger(__name__)
 

@@ -5,10 +5,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from iqoption_startup.indicators.bollinger import (
+from iqoption_startup.domain.indicators import (
     calculate_bollinger_bands, normalize_candles, higher_timeframe_trend,
 )
-from iqoption_startup.indicators.signals import analyze_signals
+from iqoption_startup.domain.signals import analyze_signals
 from iqoption_startup.strategies.bollinger_bands import analyze_bollinger_bands
 
 

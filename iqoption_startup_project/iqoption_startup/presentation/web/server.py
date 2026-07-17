@@ -1,7 +1,7 @@
 """
 FastAPI dashboard server: REST + WebSocket over the trading engine and store.
 
-    python -m iqoption_startup.web.server        (or CLI option 3)
+    python -m iqoption_startup.presentation.web.server        (or CLI option 3)
 
 Endpoints:
     GET  /api/status              engine + session snapshot
@@ -17,6 +17,7 @@ Endpoints:
 import asyncio
 import json
 import logging
+import math
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -26,15 +27,26 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..config import StrategyConfig
-from ..core.demo import DemoBroker
-from ..core.store import Store
-from ..indicators.bollinger import calculate_bollinger_bands
-from ..strategies.bollinger_bands import build_engine
-from ..utils.helpers import get_candles
+from ...config import StrategyConfig
+from ...domain.indicators import calculate_bollinger_bands
+from ...infrastructure.demo import DemoBroker
+from ...infrastructure.iqoption.broker import IQOptionBroker
+from ...infrastructure.store import Store
+from ...strategies.bollinger_bands import build_engine
 
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+def json_safe(value):
+    """Replace non-finite floats (NaN from warm-up indicator windows) with None."""
+    if isinstance(value, dict):
+        return {k: json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    return value
 
 
 class SessionRequest(BaseModel):
@@ -61,7 +73,7 @@ class Broadcaster:
     def handle_event(self, event):
         if self.loop is None:
             return
-        message = json.dumps(event.to_dict(), default=str)
+        message = json.dumps(json_safe(event.to_dict()), default=str)
         self.loop.call_soon_threadsafe(self._broadcast, message)
 
     def _broadcast(self, message):
@@ -95,7 +107,7 @@ app = FastAPI(title="IQ Option Trading Dashboard", lifespan=lifespan)
 def get_status():
     if engine is None:
         return {"state": "idle"}
-    return engine.status()
+    return json_safe(engine.status())
 
 
 @app.post("/api/session/start")
@@ -115,6 +127,7 @@ def start_session(req: SessionRequest):
         config.speed = req.speed or 60.0    # demo defaults to 60x
         config.time_filter_enabled = False if req.time_filter_enabled is None else config.time_filter_enabled
         config.round_wait_seconds = 10
+        config.balance_type = "PRACTICE"    # simulator money, never label it REAL
 
     engine, _ = build_engine(config, store=store)
     engine.bus.subscribe(broadcaster.handle_event)
@@ -161,12 +174,12 @@ def analytics(include_demo: bool = True):
 @app.get("/api/chart/{asset}")
 def chart(asset: str, timeframe: int = 120, count: int = 60):
     """Candles + Bollinger Bands for one asset, plus this asset's trade markers."""
-    api = _market_data_source()
-    if api is None:
+    broker = _market_data_source()
+    if broker is None:
         raise HTTPException(
             503, "No market data source: start a session first (or a demo session)")
     try:
-        candles = get_candles(api, asset, timeframe, count)
+        candles = broker.candles(asset, timeframe, count)
     except Exception as e:
         raise HTTPException(502, f"Could not fetch candles: {e}")
     if not candles:
@@ -192,10 +205,10 @@ def chart(asset: str, timeframe: int = 120, count: int = 60):
 
 
 def _market_data_source():
-    """The running engine's live API client if alive; else a fresh demo broker."""
-    if engine and engine.running and engine.api:
-        return engine.api
-    return DemoBroker(speed=1.0)
+    """The running engine's live broker if alive; else a fresh demo broker."""
+    if engine and engine.running and engine.broker:
+        return engine.broker
+    return IQOptionBroker(DemoBroker(speed=1.0))
 
 
 @app.websocket("/ws")

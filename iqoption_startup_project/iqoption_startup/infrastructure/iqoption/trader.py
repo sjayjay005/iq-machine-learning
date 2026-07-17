@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from ..utils.helpers import (
+from .helpers import (
     check_asset_open,
     get_balance,
     pre_trade_check,

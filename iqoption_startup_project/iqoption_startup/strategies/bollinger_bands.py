@@ -1,26 +1,27 @@
 """
-Bollinger Bands strategy — compatibility layer and console runner.
+Bollinger Bands strategy — composition root, console renderer, and the
+backward-compatible public API.
 
-The strategy logic now lives in:
-    iqoption_startup.indicators   (bands + signal scoring)
-    iqoption_startup.risk         (martingale, adaptive modes, limits)
-    iqoption_startup.execution    (asset discovery, trade placement)
-    iqoption_startup.core.engine  (the session loop)
+Layers (Clean Architecture):
+    domain/          indicators, signal scoring, risk, events (pure)
+    application/     TradingEngine use case + BrokerPort
+    infrastructure/  IQ Option adapter, demo simulator, SQLite store
+    presentation/    CLI and web dashboard
 
-This module keeps the old public names (`calculate_bollinger_bands`,
-`analyze_bollinger_bands`, `run_strategy`) so existing scripts and the CLI
-keep working, and renders engine events to the console.
+This module wires them together: it builds a BrokerPort (real or demo),
+injects it into the engine, and subscribes the store and console renderer.
 """
 import logging
 
-from ..api.connection import connect_to_iqoption
 from ..config import Credentials, StrategyConfig
-from ..core.demo import DemoBroker
-from ..core.engine import TradingEngine
-from ..core.events import EventType
-from ..core.store import Store
-from ..indicators.bollinger import calculate_bollinger_bands  # noqa: F401 (re-export)
-from ..indicators.signals import analyze_signals
+from ..application.engine import TradingEngine
+from ..domain.events import EventType
+from ..domain.indicators import calculate_bollinger_bands  # noqa: F401 (re-export)
+from ..domain.signals import analyze_signals
+from ..infrastructure.demo import DemoBroker
+from ..infrastructure.iqoption.broker import IQOptionBroker
+from ..infrastructure.iqoption.connection import connect_to_iqoption
+from ..infrastructure.store import Store
 
 logger = logging.getLogger(__name__)
 
@@ -52,23 +53,24 @@ def console_renderer(event):
 
 
 def build_engine(config, store=None):
-    """Create a TradingEngine wired to a Store; returns (engine, store)."""
+    """Composition root: wire broker adapter + engine + store. Returns (engine, store)."""
     store = store or Store()
 
     if config.demo:
-        broker = DemoBroker(speed=config.speed)
-        api_factory = lambda: broker
+        broker = IQOptionBroker(DemoBroker(speed=config.speed))
+        broker_factory = lambda: broker
     else:
         creds = Credentials.from_env()
 
-        def api_factory():
+        def broker_factory():
             if not creds.is_set():
                 logger.error("IQ_OPTION_EMAIL / IQ_OPTION_PASSWORD not set in .env")
                 print("Please create a .env file with your credentials (see .env.example)")
                 return None
-            return connect_to_iqoption(creds.email, creds.password, max_retries=3)
+            client = connect_to_iqoption(creds.email, creds.password, max_retries=3)
+            return IQOptionBroker(client) if client else None
 
-    engine = TradingEngine(api_factory)
+    engine = TradingEngine(broker_factory)
     engine.bus.subscribe(store.handle_event)
     return engine, store
 
@@ -81,6 +83,7 @@ def run_strategy(market_type="otc", demo=False):
         config.speed = 60.0
         config.time_filter_enabled = False
         config.round_wait_seconds = 10
+        config.balance_type = "PRACTICE"  # simulator money, never label it REAL
     engine, _ = build_engine(config)
     engine.bus.subscribe(console_renderer)
 

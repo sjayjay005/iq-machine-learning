@@ -6,7 +6,7 @@ import threading
 import time
 from datetime import datetime
 
-from ..config import (
+from ...config import (
     DEFAULT_OTC_ASSETS,
     DEFAULT_FOREX_ASSETS,
     DEFAULT_TOP_ASSETS_OTC,

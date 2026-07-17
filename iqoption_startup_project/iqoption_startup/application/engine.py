@@ -1,10 +1,11 @@
 """
-The trading engine: the old 670-line run_strategy loop as a stoppable,
-observable state machine.
+The trading engine use case: one session as a stoppable, observable state
+machine.
 
-The engine runs a session in a background thread, publishes every step to the
-EventBus, and exposes a thread-safe status snapshot. It talks to any object
-with the IQ Option API surface (the real client or the demo broker).
+The engine runs in a background thread, publishes every step to the EventBus,
+and exposes a thread-safe status snapshot. It depends only on the BrokerPort
+protocol — it has no knowledge of the IQ Option client or the demo simulator
+behind it.
 """
 import logging
 import threading
@@ -13,13 +14,10 @@ import uuid
 from datetime import datetime
 
 from ..config import StrategyConfig
-from ..indicators.bollinger import calculate_bollinger_bands, higher_timeframe_trend
-from ..indicators.signals import analyze_signals
-from ..execution.assets import discover_assets, rank_assets_by_payout
-from ..execution.trader import place_multiple_trades, check_multiple_trade_results
-from ..risk import AdaptiveMode, MartingaleManager, SessionLimits, noisy_window_wait
-from ..utils.helpers import get_balance, get_candles, check_payout
-from .events import Event, EventBus, EventType
+from ..domain.events import Event, EventBus, EventType
+from ..domain.indicators import calculate_bollinger_bands, higher_timeframe_trend
+from ..domain.risk import AdaptiveMode, MartingaleManager, SessionLimits, noisy_window_wait
+from ..domain.signals import analyze_signals
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +30,13 @@ class TradingEngine:
     Owns one trading session at a time.
 
     Args:
-        api_factory: callable() -> connected API instance (or None on failure).
-                     Called again on reconnects.
+        broker_factory: callable() -> BrokerPort implementation (or None on
+                        failure). Called again on reconnects.
         bus: EventBus to publish to (a new one is created if omitted)
     """
 
-    def __init__(self, api_factory, bus=None):
-        self.api_factory = api_factory
+    def __init__(self, broker_factory, bus=None):
+        self.broker_factory = broker_factory
         self.bus = bus or EventBus()
         self._thread = None
         self._stop = threading.Event()
@@ -46,7 +44,7 @@ class TradingEngine:
         self._status = {"state": "idle"}
         self.session_id = None
         self.config = None
-        self.api = None  # live API client while a session runs
+        self.broker = None  # live BrokerPort while a session runs
 
     # ---- Public control ---------------------------------------------------
 
@@ -97,24 +95,24 @@ class TradingEngine:
         return not self._stop.is_set()
 
     def _connect(self):
-        api = self.api_factory()
-        if not api:
-            self._emit(EventType.ERROR, message="Failed to connect to IQ Option")
-        self.api = api
-        return api
+        broker = self.broker_factory()
+        if not broker:
+            self._emit(EventType.ERROR, message="Failed to connect to the broker")
+        self.broker = broker
+        return broker
 
     def _run(self):
         cfg = self.config
         reason = "completed"
         session = _SessionState(cfg)
-        api = None
+        broker = None
         try:
-            api = self._connect()
-            if not api:
+            broker = self._connect()
+            if not broker:
                 reason = "connect_failed"
                 return
 
-            balance = get_balance(api, cfg.balance_type)
+            balance = broker.balance(cfg.balance_type)
             session.balance = balance
             session.starting_balance = balance
             limits = SessionLimits(balance, cfg.stop_loss_pct, cfg.profit_target_pct)
@@ -137,13 +135,13 @@ class TradingEngine:
 
             # Asset discovery + payout ranking
             self._say(f"Discovering {cfg.market_type} assets...")
-            assets = discover_assets(api, cfg.market_type)
+            assets = broker.discover_assets(cfg.market_type)
             if not assets:
                 self._say("No assets are currently open for this market type.")
                 reason = "no_assets"
                 return
-            top_assets = rank_assets_by_payout(
-                api, assets, cfg.duration, top_n=10,
+            top_assets = broker.rank_assets(
+                assets, cfg.duration, top_n=10,
                 min_payout=cfg.min_payout, market_type=cfg.market_type)
             session.watch(top_assets)
             self._emit(EventType.ASSETS_SELECTED,
@@ -158,7 +156,7 @@ class TradingEngine:
 
             # Main round loop
             while session.trades_today < cfg.max_trades and not self._stop.is_set():
-                stop_reason = self._round(api, session, limits)
+                stop_reason = self._round(broker, session, limits)
                 if stop_reason:
                     reason = stop_reason
                     break
@@ -178,9 +176,9 @@ class TradingEngine:
             reason = "error"
         finally:
             final_balance = None
-            if api:
+            if broker:
                 try:
-                    final_balance = get_balance(api, cfg.balance_type)
+                    final_balance = broker.balance(cfg.balance_type)
                 except Exception:
                     logger.warning("Could not read final balance")
             self._update_status(state="stopped", stop_reason=reason,
@@ -196,17 +194,17 @@ class TradingEngine:
 
     # ---- One trading round ------------------------------------------------
 
-    def _round(self, api, session, limits):
+    def _round(self, broker, session, limits):
         """Run one analyze→trade→settle round. Returns a stop reason or None."""
         cfg = self.config
 
         # Connection watchdog
-        if not api.check_connect():
+        if not broker.is_connected():
             self._say("Connection lost; reconnecting...")
-            api = self._connect()
-            if not api:
+            broker = self._connect()
+            if not broker:
                 return "connection_lost"
-            session.balance = get_balance(api, cfg.balance_type)
+            session.balance = broker.balance(cfg.balance_type)
 
         # Session limits
         stop = limits.check(session.balance)
@@ -241,7 +239,7 @@ class TradingEngine:
                 return "stopped_by_user"
             if session.trades_today + len(orders) >= cfg.max_trades:
                 break
-            decision = self._analyze_asset(api, session, asset, payout, mode.threshold)
+            decision = self._analyze_asset(broker, session, asset, payout, mode.threshold)
             if decision:
                 orders.append(decision)
 
@@ -256,9 +254,9 @@ class TradingEngine:
             self._say(f"Capping to {remaining} trades to stay within the daily limit")
             orders = orders[:remaining]
 
-        return self._execute_round(api, session, orders)
+        return self._execute_round(broker, session, orders)
 
-    def _analyze_asset(self, api, session, asset, payout, threshold):
+    def _analyze_asset(self, broker, session, asset, payout, threshold):
         """Analyze one asset; returns an order dict or None."""
         cfg = self.config
         martingale = session.martingale
@@ -269,7 +267,7 @@ class TradingEngine:
             return None
 
         try:
-            candles = get_candles(api, asset, cfg.timeframe, cfg.candle_count)
+            candles = broker.candles(asset, cfg.timeframe, cfg.candle_count)
             if not candles or len(candles) < 2:
                 self._say(f"{asset}: insufficient candle data, skipping")
                 return None
@@ -278,7 +276,7 @@ class TradingEngine:
             htf = "neutral"
             try:
                 htf = higher_timeframe_trend(
-                    get_candles(api, asset, 300, 20), cfg.bb_period, cfg.bb_std_dev)
+                    broker.candles(asset, 300, 20), cfg.bb_period, cfg.bb_std_dev)
             except Exception as e:
                 logger.warning(f"No 5m trend for {asset}: {e}")
 
@@ -313,7 +311,7 @@ class TradingEngine:
             return None
 
         # Re-check payout right before trading
-        current_payout = check_payout(api, asset, cfg.duration)
+        current_payout = broker.payout(asset, cfg.duration)
         if current_payout < cfg.min_payout:
             self._say(f"{asset}: payout dropped to {current_payout}%, skipping")
             return None
@@ -330,7 +328,7 @@ class TradingEngine:
             "level": martingale.level_for(asset),
         }
 
-    def _execute_round(self, api, session, orders):
+    def _execute_round(self, broker, session, orders):
         """Place orders, wait for expiry, settle, and update risk state."""
         cfg = self.config
         style = _MARKET_STYLE[cfg.market_type]
@@ -338,7 +336,7 @@ class TradingEngine:
         self._say(f"Placing {len(orders)} trade(s): "
                   + ", ".join(f"{o['asset']} {o['action'].upper()} {o['amount']:.2f}"
                               for o in orders))
-        order_ids = place_multiple_trades(api, orders, cfg.duration, style)
+        order_ids = broker.place_trades(orders, cfg.duration, style)
 
         placed = []
         seen_ids = set()
@@ -376,21 +374,21 @@ class TradingEngine:
             if not self._sleep(min(30, expiry - waited)):
                 return "stopped_by_user"
             waited += 30
-            if waited % 60 == 0 and not api.check_connect():
+            if waited % 60 == 0 and not broker.is_connected():
                 self._say("Connection dropped mid-trade; reconnecting...")
-                api = self._connect()
-                if not api:
+                broker = self._connect()
+                if not broker:
                     return "connection_lost"
         self._sleep(5)
 
         # Settle
-        if not api.check_connect():
-            api = self._connect()
-            if not api:
+        if not broker.is_connected():
+            broker = self._connect()
+            if not broker:
                 self._emit(EventType.ERROR, message="Cannot check results: reconnect failed",
                            order_ids=[p["order_id"] for p in placed])
                 return "connection_lost"
-        results = check_multiple_trade_results(api, [p["order_id"] for p in placed])
+        results = broker.settle_trades([p["order_id"] for p in placed])
 
         round_wins = round_losses = 0
         round_pl = 0.0
@@ -427,7 +425,7 @@ class TradingEngine:
 
         # Refresh balance
         try:
-            session.balance = get_balance(api, cfg.balance_type)
+            session.balance = broker.balance(cfg.balance_type)
             self._emit(EventType.BALANCE, balance=session.balance)
         except Exception as e:
             logger.error(f"Balance refresh failed: {e}")
