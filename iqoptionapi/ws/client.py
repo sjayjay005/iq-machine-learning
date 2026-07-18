@@ -39,8 +39,12 @@ class WebsocketClient(object):
                     #del mini key
                     del dict[key1][key2][sorted(dict[key1][key2].keys(), reverse=False)[0]]
 
-    def on_message(self, ws, message):
+    def on_message(self, ws, message=None):
         """Method to process websocket messages."""
+        # websocket-client < 1.0 invokes bound callbacks without the ws arg,
+        # so the message arrives in the first parameter; >= 1.0 passes both.
+        if message is None:
+            message = ws
         global_value.ssl_Mutual_exclusion = True
         logger = logging.getLogger(__name__)
 
@@ -234,7 +238,7 @@ class WebsocketClient(object):
         logger.debug("Websocket client connected.")
         global_value.check_websocket_if_connect=1
     @staticmethod
-    def on_close(ws, close_status_code, close_msg): # pylint: disable=unused-argument
+    def on_close(ws, close_status_code=None, close_msg=None): # pylint: disable=unused-argument
         """Method to process websocket close."""
         logger = logging.getLogger(__name__)
         logger.debug("Websocket connection closed.")
