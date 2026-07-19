@@ -47,3 +47,7 @@ class BrokerPort(Protocol):
     def settle_trades(self, order_ids: list) -> list:
         """Wait for settlement; [(result, profit), ...] aligned with order_ids."""
         ...
+
+    def recent_failures(self) -> dict:
+        """Aggregated placement-failure reasons, for diagnostics."""
+        ...

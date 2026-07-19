@@ -357,6 +357,16 @@ class TradingEngine:
         if not placed:
             session.all_failed_rounds += 1
             self._say("Failed to place any trades this round")
+            failures = {}
+            try:
+                failures = broker.recent_failures()
+            except Exception:
+                pass
+            if failures.get("reasons"):
+                reasons = ", ".join(f"{r} x{n}" for r, n in failures["reasons"].items())
+                self._emit(EventType.ERROR,
+                           message=f"Broker rejected all trades. Reasons so far: {reasons}",
+                           reasons=failures["reasons"])
             if session.all_failed_rounds >= 2:
                 self._say("All trades failed for 2 consecutive rounds — the selected "
                           "market type is likely unavailable on this account. Stopping.")

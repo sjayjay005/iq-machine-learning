@@ -46,3 +46,7 @@ class IQOptionBroker:
 
     def settle_trades(self, order_ids):
         return _trader.check_multiple_trade_results(self.client, order_ids)
+
+    def recent_failures(self):
+        """Aggregated trade-failure reasons from the placement machinery."""
+        return _helpers.get_trade_failure_stats()

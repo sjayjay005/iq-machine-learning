@@ -171,6 +171,13 @@ def analytics(include_demo: bool = True):
     return store.analytics(include_demo=include_demo)
 
 
+@app.get("/api/failures")
+def trade_failures():
+    """Why recent trade placements were rejected, grouped by reason and asset."""
+    from ...infrastructure.iqoption.helpers import get_trade_failure_stats
+    return json_safe(get_trade_failure_stats())
+
+
 @app.get("/api/chart/{asset}")
 def chart(asset: str, timeframe: int = 120, count: int = 60):
     """Candles + Bollinger Bands for one asset, plus this asset's trade markers."""
