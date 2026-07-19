@@ -293,7 +293,10 @@ def get_trade_failure_stats(asset=None):
                 total_failures += len(failures)
                 all_stats[asset_name] = {
                     "total_failures": len(failures),
-                    "reasons": dict(reasons)
+                    "reasons": dict(reasons),
+                    # raw broker responses are the only way to diagnose
+                    # rejections that don't match a known pattern
+                    "recent_details": [f["details"] for f in failures[-3:]],
                 }
 
             return {
