@@ -78,6 +78,12 @@ def build_engine(config, store=None):
 def run_strategy(market_type="otc", demo=False):
     """Run a Bollinger Bands session in the foreground (Ctrl+C to stop)."""
     config = StrategyConfig.from_env(market_type=market_type, demo=demo)
+    if not demo and config.balance_type == "REAL" and config.market_type != "digital":
+        print(f"\nMarket type '{config.market_type}' uses binary/turbo options, which "
+              "this REAL account cannot trade — every order gets rejected.")
+        print("Pick 'Digital Options' for live trading, or set "
+              "DEFAULT_BALANCE_TYPE=PRACTICE in .env to use this market type.")
+        return
     if demo:
         # Accelerate the simulation so a full session takes about a minute
         config.speed = 60.0

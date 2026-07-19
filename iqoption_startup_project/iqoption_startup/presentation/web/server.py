@@ -123,6 +123,11 @@ def start_session(req: SessionRequest):
     }.items() if v is not None}
     config = StrategyConfig.from_env(market_type=req.market_type, **overrides)
     config.demo = req.demo
+    if not req.demo and config.balance_type == "REAL" and config.market_type != "digital":
+        raise HTTPException(400, (
+            f"Market type '{config.market_type}' uses binary/turbo options, which "
+            "this REAL account cannot trade (every order is rejected). Choose "
+            "'digital', or switch DEFAULT_BALANCE_TYPE to PRACTICE."))
     if req.demo:
         config.speed = req.speed or 60.0    # demo defaults to 60x
         config.time_filter_enabled = False if req.time_filter_enabled is None else config.time_filter_enabled
