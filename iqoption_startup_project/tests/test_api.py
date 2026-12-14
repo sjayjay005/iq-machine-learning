@@ -4,12 +4,12 @@ Unit tests for the API connection module.
 import unittest
 from unittest.mock import patch, MagicMock
 
-from iqoption_startup.api.connection import connect_to_iqoption
+from iqoption_startup.infrastructure.iqoption.connection import connect_to_iqoption
 
 class TestApiConnection(unittest.TestCase):
     """Test cases for the API connection module."""
 
-    @patch('iqoption_startup.api.connection.IQ_Option')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.IQ_Option')
     def test_connect_success(self, mock_iq_option):
         """Test successful connection to IQ Option API."""
         # Setup mock
@@ -31,8 +31,8 @@ class TestApiConnection(unittest.TestCase):
         mock_api.get_profile_ansyc.assert_called_once()
         mock_api.get_balances.assert_called_once()
 
-    @patch('iqoption_startup.api.connection.time.sleep')
-    @patch('iqoption_startup.api.connection.IQ_Option')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.time.sleep')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.IQ_Option')
     def test_connect_failure(self, mock_iq_option, mock_sleep):
         """Test failed connection to IQ Option API (retries then gives up)."""
         # Setup mock
@@ -48,8 +48,8 @@ class TestApiConnection(unittest.TestCase):
         mock_iq_option.assert_called_once_with("test@example.com", "wrong_password")
         self.assertEqual(mock_api.connect.call_count, 3)
 
-    @patch('iqoption_startup.api.connection.time.sleep')
-    @patch('iqoption_startup.api.connection.IQ_Option')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.time.sleep')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.IQ_Option')
     def test_connect_check_failure(self, mock_iq_option, mock_sleep):
         """Test connection check failure (retries then gives up)."""
         # Setup mock
@@ -66,8 +66,8 @@ class TestApiConnection(unittest.TestCase):
         mock_iq_option.assert_called_once_with("test@example.com", "password")
         self.assertEqual(mock_api.connect.call_count, 3)
 
-    @patch('iqoption_startup.api.connection.IQ_Option')
-    @patch('iqoption_startup.api.connection.time.sleep')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.IQ_Option')
+    @patch('iqoption_startup.infrastructure.iqoption.connection.time.sleep')
     def test_connect_retry(self, mock_sleep, mock_iq_option):
         """Test connection retry mechanism."""
         # Setup mock

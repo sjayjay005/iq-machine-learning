@@ -1285,8 +1285,12 @@ class IQ_Option:
         self.api.digital_option_placed_id = None
 
         self.api.place_digital_option(instrument_id, amount)
+        start_t = time.time()
         while self.api.digital_option_placed_id == None:
-            pass
+            if time.time() - start_t >= 30:
+                logging.error('**warning** buy_digital_spot late 30 sec')
+                return False, "digital placement timeout (no broker response)"
+            time.sleep(0.05)
         if isinstance(self.api.digital_option_placed_id, int):
             return True, self.api.digital_option_placed_id
         else:

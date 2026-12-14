@@ -4,7 +4,7 @@ Unit tests for risk management: martingale, adaptive modes, limits, time filter.
 import unittest
 from datetime import datetime
 
-from iqoption_startup.risk import (
+from iqoption_startup.domain.risk import (
     AdaptiveMode, MartingaleManager, SessionLimits, noisy_window_wait,
 )
 

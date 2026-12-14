@@ -7,9 +7,9 @@ import time
 import unittest
 
 from iqoption_startup.config import StrategyConfig
-from iqoption_startup.core.demo import DemoBroker
-from iqoption_startup.core.events import Event, EventBus, EventType
-from iqoption_startup.core.store import Store
+from iqoption_startup.infrastructure.demo import DemoBroker
+from iqoption_startup.domain.events import Event, EventBus, EventType
+from iqoption_startup.infrastructure.store import Store
 
 
 class TestEventBus(unittest.TestCase):

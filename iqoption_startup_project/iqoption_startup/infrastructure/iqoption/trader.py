@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from ..utils.helpers import (
+from .helpers import (
     check_asset_open,
     get_balance,
     pre_trade_check,
@@ -163,13 +163,16 @@ def place_multiple_trades(api, orders, duration, style="binary"):
     if not open_orders:
         return order_ids
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(open_orders))) as pool:
-        futures = {
-            pool.submit(place_option_trade, api, o["asset"], o["amount"],
-                        o["action"], duration, style): i
-            for i, o in open_orders
-        }
-        for future in concurrent.futures.as_completed(futures):
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(open_orders)))
+    futures = {
+        pool.submit(place_option_trade, api, o["asset"], o["amount"],
+                    o["action"], duration, style): i
+        for i, o in open_orders
+    }
+    try:
+        # Hard cap on the whole round so one wedged API call can never
+        # freeze the engine; unfinished placements count as failed.
+        for future in concurrent.futures.as_completed(futures, timeout=240):
             idx = futures[future]
             try:
                 success, order_id = future.result()
@@ -177,6 +180,13 @@ def place_multiple_trades(api, orders, duration, style="binary"):
                     order_ids[idx] = order_id
             except Exception as e:
                 logger.error(f"Trade thread for {orders[idx]['asset']} raised: {e}")
+    except concurrent.futures.TimeoutError:
+        stuck = [orders[i]["asset"] for f, i in futures.items() if not f.done()]
+        logger.error(f"Placement timed out; abandoning stuck orders: {stuck}")
+        for asset in stuck:
+            track_trade_failure(asset, "placement_timeout", "no response within 240s")
+    finally:
+        pool.shutdown(wait=False)
     return order_ids
 
 

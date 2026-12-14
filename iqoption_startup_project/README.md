@@ -11,41 +11,54 @@ real money.
 
 ## Architecture
 
+The package follows Clean Architecture: dependencies point inward only
+(presentation → application → domain; infrastructure implements the
+application's ports).
+
 ```
 iqoption_startup/
-├── config.py            # StrategyConfig / Credentials — every tunable in one place
-├── api/connection.py    # IQ Option login with retry
-├── indicators/
-│   ├── bollinger.py     # candle normalization, adaptive Bollinger Bands (pure)
-│   └── signals.py       # multi-factor signal scoring with factor breakdown (pure)
-├── risk.py              # martingale manager, adaptive defense modes, session limits
-├── execution/
-│   ├── assets.py        # asset discovery + payout ranking
-│   └── trader.py        # unified trade placement (binary/blitz/digital), settlement
-├── core/
-│   ├── events.py        # typed events + thread-safe EventBus
-│   ├── store.py         # SQLite persistence (sessions, trades, events, balances)
-│   ├── engine.py        # TradingEngine — the session loop, stoppable + observable
-│   └── demo.py          # DemoBroker — simulated market + broker for dry runs
+├── config.py                # StrategyConfig / Credentials — every tunable in one place
+├── domain/                  # pure business logic, no I/O
+│   ├── indicators.py        # candle normalization, adaptive Bollinger Bands
+│   ├── signals.py           # multi-factor signal scoring with factor breakdown
+│   ├── risk.py              # martingale manager, adaptive defense modes, session limits
+│   └── events.py            # typed events + thread-safe EventBus
+├── application/             # use cases, depends on domain only
+│   ├── ports.py             # BrokerPort — the interface the engine trades through
+│   └── engine.py            # TradingEngine — the session loop, stoppable + observable
+├── infrastructure/          # adapters for the outside world
+│   ├── iqoption/
+│   │   ├── connection.py    # IQ Option login with retry
+│   │   ├── helpers.py       # availability, balance, candles, payouts, failure tracking
+│   │   ├── assets.py        # asset discovery + payout ranking
+│   │   ├── trader.py        # unified trade placement (binary/blitz/digital), settlement
+│   │   └── broker.py        # IQOptionBroker — BrokerPort adapter over the raw client
+│   ├── demo.py              # DemoBroker — simulated market for dry runs (same raw surface)
+│   └── store.py             # SQLite persistence (sessions, trades, events, balances)
+├── presentation/
+│   ├── cli.py               # terminal menu
+│   └── web/
+│       ├── server.py        # FastAPI: REST + WebSocket + static hosting
+│       └── static/          # the dashboard (vanilla JS, hand-rolled SVG charts)
 ├── strategies/
-│   ├── bollinger_bands.py  # back-compat API + console runner
-│   └── martingale.py       # martingale table simulator
-├── web/
-│   ├── server.py        # FastAPI: REST + WebSocket + static hosting
-│   └── static/          # the dashboard (vanilla JS, hand-rolled SVG charts)
-└── cli.py               # terminal menu
+│   ├── bollinger_bands.py   # composition root + back-compat API + console runner
+│   └── martingale.py        # martingale table simulator
+└── api/, utils/, cli.py     # thin back-compat shims for the old import paths
 ```
 
-The engine publishes every step of a session (signals, trades, results,
-balance, mode changes) to an event bus. Subscribers render it (console),
-persist it (SQLite store), or stream it (dashboard WebSocket). The strategy
-math in `indicators/` is pure and unit-tested.
+The engine depends only on `BrokerPort`, so the same session loop runs
+against the real IQ Option client or the demo simulator — the composition
+root in `strategies/bollinger_bands.py` decides which adapter to inject.
+Every step of a session (signals, trades, results, balance, mode changes)
+is published to the event bus; subscribers render it (console), persist it
+(SQLite store), or stream it (dashboard WebSocket). Everything in `domain/`
+is pure and unit-tested.
 
 ## Quick start
 
 ```bash
 pip install -e .
-python -m iqoption_startup.cli
+python -m iqoption_startup.presentation.cli
 ```
 
 Menu options:
@@ -57,7 +70,7 @@ Menu options:
 Or launch the dashboard directly:
 
 ```bash
-python -m iqoption_startup.web.server
+python -m iqoption_startup.presentation.web.server
 ```
 
 ### Credentials (live mode only)
