@@ -125,7 +125,20 @@ class WebsocketClient(object):
                     logger = logging.getLogger(__name__)
                     logger.debug(f"Error setting profile balance_id: {e}")
             elif message["name"] == "candles":
-                self.api.candles.candles_data = message["msg"]["data"]
+                # The server returns the list under "candles"; older builds
+                # used "data". Accept either, so a key rename can't silently
+                # strand every get_candles call in its 30s timeout.
+                msg = message["msg"]
+                if isinstance(msg, dict):
+                    candles = msg.get("candles", msg.get("data"))
+                else:
+                    candles = msg
+                if candles is None:
+                    logger = logging.getLogger(__name__)
+                    logger.error("candles frame carried no recognised payload "
+                                 f"key: {list(msg) if isinstance(msg, dict) else type(msg)}")
+                else:
+                    self.api.candles.candles_data = candles
             elif message["name"] == "balance":
                 balance = message["msg"]
                 if isinstance(balance, dict):
@@ -158,12 +171,18 @@ class WebsocketClient(object):
                 self.api.close_position_data = message
             elif message["name"] == "overnight-fee":
                 self.api.overnight_fee = message
+            # These three store the message BODY, not the envelope: every
+            # consumer in stable_api indexes the payload directly
+            # (get_all_init reads ["isSuccessful"], get_all_open_time reads
+            # ["binary"]["actives"], get_digital_underlying_list_data reads
+            # ["underlying"]). Storing the whole frame makes those raise into
+            # a bare `except: pass` and spin on "late 30 sec" forever.
             elif message["name"] == "api_option_init_all_result":
-                self.api.api_option_init_all_result = message
+                self.api.api_option_init_all_result = message.get("msg", message)
             elif message["name"] == "initialization-data":
-                self.api.api_option_init_all_result_v2 = message
+                self.api.api_option_init_all_result_v2 = message.get("msg", message)
             elif message["name"] == "underlying-list":
-                self.api.underlying_list_data = message
+                self.api.underlying_list_data = message.get("msg", message)
             elif message["name"] == "strike-list":
                 self.api.strike_list = message
             elif message["name"] == "api_game_getoptions_result":
