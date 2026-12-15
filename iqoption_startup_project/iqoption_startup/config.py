@@ -53,6 +53,12 @@ class StrategyConfig:
     balance_type: str = "PRACTICE"
     amount: float = 1.0
 
+    # Which registered strategy to run, plus its per-strategy overrides.
+    # Strategies live in strategies/ and are discovered at import time;
+    # anything not overridden falls back to the strategy's own defaults.
+    strategy: str = "bollinger_bands"
+    strategy_params: dict = field(default_factory=dict)
+
     # Candles / indicators
     timeframe: int = 120          # candle size, seconds
     bb_period: int = 14

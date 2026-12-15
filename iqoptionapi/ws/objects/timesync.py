@@ -21,8 +21,10 @@ class TimeSync(Base):
 
         :returns: The server timestamp.
         """
-        if self.__server_timestamp is None:
-            return None
+        while self.__server_timestamp==None:
+            time.sleep(0.2)
+            pass
+
         return self.__server_timestamp / 1000
 
     @server_timestamp.setter

@@ -3,160 +3,135 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>IQ Option Trading Dashboard</title>
+  <title>IQ Terminal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>Trading Dashboard</h1>
-    <span id="statusPill" class="pill">idle</span>
-    <span id="demoPill" class="pill demo" hidden>DEMO</span>
-    <span id="modePill" class="pill" hidden></span>
-    <span class="spacer"></span>
-    <nav class="tabs">
-      <button data-view="live" class="active">Live</button>
-      <button data-view="chart">Chart</button>
-      <button data-view="history">History</button>
-      <button data-view="analytics">Analytics</button>
-    </nav>
-  </header>
 
-  <main>
-    <!-- LIVE -->
-    <section id="view-live" class="view active">
-      <div class="controls">
-        <label>Market
-          <select id="cfgMarket">
-            <option value="otc">OTC (practice/demo only)</option>
-            <option value="blitz">Blitz 1m (practice/demo only)</option>
-            <option value="digital">Digital (works on REAL)</option>
-            <option value="forex">Forex (practice/demo only)</option>
-          </select>
-        </label>
-        <label>Amount
-          <input id="cfgAmount" type="number" min="1" step="1" value="1">
-        </label>
-        <label>Max trades
-          <input id="cfgMaxTrades" type="number" min="1" step="1" value="15">
-        </label>
-        <label>Min payout %
-          <input id="cfgMinPayout" type="number" min="0" max="100" step="1" value="70">
-        </label>
-        <label class="check">
-          <input id="cfgDemo" type="checkbox" checked> Demo simulation
-        </label>
-        <label>Demo speed
-          <input id="cfgSpeed" type="number" min="1" max="600" step="1" value="60">
-        </label>
-        <button id="btnStart" class="primary">Start session</button>
-        <button id="btnStop" class="danger" disabled>Stop</button>
-      </div>
+<!-- ICON RAIL -->
+<nav class="rail">
+  <button class="rail-btn active" data-panel="strategies" title="Strategies">
+    <svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 7-8" /><circle cx="19" cy="8" r="1.6"/></svg>
+  </button>
+  <button class="rail-btn" data-panel="session" title="Session">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+  </button>
+  <button class="rail-btn" data-panel="info" title="Measured results">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>
+  </button>
+  <div class="rail-spacer"></div>
+  <span class="rail-state" id="railState"></span>
+</nav>
 
-      <div class="tiles">
-        <div class="tile"><div class="label">Balance</div>
-          <div class="value" id="tBalance">–</div>
-          <div class="sub" id="tBalanceSub"></div></div>
-        <div class="tile"><div class="label">Session P/L</div>
-          <div class="value" id="tPl">–</div>
-          <div class="sub" id="tPlSub"></div></div>
-        <div class="tile"><div class="label">Win rate</div>
-          <div class="value" id="tWinRate">–</div>
-          <div class="sub" id="tRecord"></div></div>
-        <div class="tile"><div class="label">Trades</div>
-          <div class="value" id="tTrades">–</div>
-          <div class="sub">of daily limit</div></div>
-      </div>
+<!-- LEFT PANEL -->
+<aside class="side-left">
+  <section class="panel" data-panel="strategies">
+    <h2 class="panel-title">Strategies</h2>
+    <ul class="strategy-list" id="strategyList"></ul>
+    <h2 class="panel-title">Inputs</h2>
+    <div class="fields" id="params"></div>
+  </section>
 
-      <div class="grid-2">
-        <div class="card">
-          <h2>Balance — this session</h2>
-          <div class="chart-box" id="balanceChart"><div class="empty">No session yet</div></div>
-        </div>
-        <div class="card">
-          <h2>Live events</h2>
-          <div id="feed"><div class="empty">Waiting for events…</div></div>
-        </div>
-      </div>
+  <section class="panel" data-panel="session" hidden>
+    <h2 class="panel-title">Session</h2>
+    <div class="fields">
+      <label>Market
+        <select id="cfgMarket">
+          <option value="otc">OTC (24/7)</option>
+          <option value="blitz">Blitz 1m</option>
+          <option value="digital">Digital</option>
+          <option value="forex">Forex (Mon–Fri)</option>
+        </select>
+      </label>
+      <label>Max trades <input id="cfgMaxTrades" type="number" min="1" step="1" value="15"></label>
+      <label>Min payout % <input id="cfgMinPayout" type="number" min="0" max="100" step="1" value="70"></label>
+      <label class="check"><input id="cfgDemo" type="checkbox" checked> Simulator</label>
+      <label id="speedRow">Sim speed <input id="cfgSpeed" type="number" min="1" max="600" step="1" value="60"></label>
+    </div>
+  </section>
 
-      <div class="card">
-        <h2>Monitored assets — latest analysis</h2>
-        <div id="assetTable"><div class="empty">Start a session to see live signals</div></div>
-      </div>
+  <section class="panel" data-panel="info" hidden>
+    <h2 class="panel-title">Measured</h2>
+    <div class="measured" id="measured"></div>
+  </section>
+</aside>
 
-      <div class="card">
-        <h2>Martingale levels</h2>
-        <div id="martingaleTable"><div class="empty">No open positions yet</div></div>
-      </div>
-    </section>
+<!-- CENTRE -->
+<main class="centre">
+  <div class="tabbar" id="instrumentTabs"></div>
+  <div class="charts" id="charts">
+    <p class="empty" id="chartsEmpty">Start a session — a chart appears per watched asset.</p>
+  </div>
+</main>
 
-    <!-- CHART -->
-    <section id="view-chart" class="view">
-      <div class="controls">
-        <label>Asset
-          <select id="chartAsset"></select>
-        </label>
-        <label>Timeframe
-          <select id="chartTf">
-            <option value="60">1 min</option>
-            <option value="120" selected>2 min</option>
-            <option value="300">5 min</option>
-          </select>
-        </label>
-        <button id="btnChartRefresh" class="primary">Refresh</button>
-      </div>
-      <div class="card">
-        <div class="legend">
-          <span><span class="sw" style="background:var(--good)"></span>Up candle</span>
-          <span><span class="sw" style="background:var(--critical)"></span>Down candle</span>
-          <span><span class="sw" style="background:var(--series-1)"></span>Bollinger bands (7–21 adaptive)</span>
-          <span>▲ / ▼ trade markers</span>
-        </div>
-        <div class="chart-box" id="candleChart"><div class="empty">Pick an asset</div></div>
-      </div>
-    </section>
+<!-- TRADE PANEL -->
+<aside class="side-right">
+  <div class="acct">
+    <span class="acct-label">Balance</span>
+    <span class="acct-value" id="balance">–</span>
+    <span class="chip" id="balanceMode">–</span>
+  </div>
 
-    <!-- HISTORY -->
-    <section id="view-history" class="view">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Sessions</h2>
-          <div id="sessionsTable"><div class="empty">No sessions recorded</div></div>
-        </div>
-        <div class="card">
-          <h2>Recent trades</h2>
-          <div id="tradesTable"><div class="empty">No trades recorded</div></div>
-        </div>
-      </div>
-    </section>
+  <div class="field-block">
+    <span class="field-label">Investment</span>
+    <div class="stepper">
+      <button type="button" id="amtDown">−</button>
+      <input id="cfgAmount" type="number" min="1" step="1" value="1">
+      <button type="button" id="amtUp">+</button>
+    </div>
+  </div>
 
-    <!-- ANALYTICS -->
-    <section id="view-analytics" class="view">
-      <div class="tiles">
-        <div class="tile"><div class="label">All-time trades</div><div class="value" id="aTrades">–</div></div>
-        <div class="tile"><div class="label">All-time win rate</div><div class="value" id="aWinRate">–</div><div class="sub" id="aRecord"></div></div>
-        <div class="tile"><div class="label">All-time P/L</div><div class="value" id="aPl">–</div></div>
-      </div>
-      <div class="card">
-        <h2>Cumulative P/L</h2>
-        <div class="chart-box" id="cumChart"><div class="empty">No settled trades yet</div></div>
-      </div>
-      <div class="grid-2">
-        <div class="card">
-          <h2>P/L by asset</h2>
-          <div class="chart-box" id="assetPlChart"><div class="empty">No data</div></div>
-        </div>
-        <div class="card">
-          <h2>Win rate by hour of day</h2>
-          <div class="chart-box" id="hourChart"><div class="empty">No data</div></div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Win rate by signal strength</h2>
-        <div class="chart-box" id="strengthChart"><div class="empty">No data</div></div>
-      </div>
-    </section>
-  </main>
+  <div class="field-block">
+    <span class="field-label">Expiration</span>
+    <div class="readout" id="expiry">00:02:00</div>
+  </div>
 
-  <script src="/static/app.js"></script>
+  <div class="payout">
+    <span class="field-label">Payout</span>
+    <span class="payout-value" id="payoutTop">–</span>
+  </div>
+
+  <div class="dir-preview">
+    <div class="dir up"><span>▲</span> HIGHER</div>
+    <div class="dir down"><span>▼</span> LOWER</div>
+    <p class="dir-note">Direction is chosen by the strategy, not by hand.</p>
+  </div>
+
+  <div class="actions">
+    <button id="btnStart" class="btn-go">Start session</button>
+    <button id="btnStop" class="btn-stop" disabled>Stop</button>
+  </div>
+
+  <dl class="stats">
+    <div><dt>Session P/L</dt><dd id="pl">–</dd></div>
+    <div><dt>Trades</dt><dd id="trades">–</dd></div>
+    <div><dt>Win rate</dt><dd id="winrate">–</dd></div>
+    <div><dt>Breakeven</dt><dd id="breakeven">–</dd></div>
+  </dl>
+  <p class="nav-note" id="navNote"></p>
+</aside>
+
+<!-- TERMINAL -->
+<section class="terminal">
+  <nav class="tabs">
+    <button class="tab active" data-tab="journal">Journal</button>
+    <button class="tab" data-tab="tradesTab">Trades</button>
+    <button class="tab" data-tab="assetsTab">Assets</button>
+    <button class="tab" data-tab="historyTab">History</button>
+    <span class="tabs-spacer"></span>
+    <span class="chip" id="state">idle</span>
+  </nav>
+  <div class="tabbody">
+    <div class="tabpane active" id="journal"></div>
+    <div class="tabpane" id="tradesTab"><table class="grid" id="tradesGrid"></table></div>
+    <div class="tabpane" id="assetsTab"><table class="grid" id="assetsGrid"></table></div>
+    <div class="tabpane" id="historyTab"><table class="grid" id="historyGrid"></table></div>
+  </div>
+</section>
+
+<script src="/static/app.js"></script>
 </body>
 </html>

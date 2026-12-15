@@ -4,7 +4,7 @@ web dashboard.
 """
 import logging
 
-from ..strategies.bollinger_bands import run_strategy as run_bollinger_bands_strategy
+from ..runner import run_strategy as run_bollinger_bands_strategy
 
 logging.basicConfig(
     level=logging.INFO,
