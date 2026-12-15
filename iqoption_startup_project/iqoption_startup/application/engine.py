@@ -15,9 +15,8 @@ from datetime import datetime
 
 from ..config import StrategyConfig
 from ..domain.events import Event, EventBus, EventType
-from ..domain.indicators import calculate_bollinger_bands, higher_timeframe_trend
 from ..domain.risk import AdaptiveMode, MartingaleManager, SessionLimits, noisy_window_wait
-from ..domain.signals import analyze_signals
+from . import strategy_port
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +92,26 @@ class TradingEngine:
                 return False
             time.sleep(min(0.5, max(0.0, deadline - time.time())))
         return not self._stop.is_set()
+
+    def _strategy(self):
+        """Resolve the configured strategy and its settings, once per call.
+
+        Falls back to the default rather than failing a running session: a
+        config naming a strategy that is not installed should degrade, not
+        halt mid-session with open positions.
+        """
+        cfg = self.config
+        name = getattr(cfg, "strategy", None) or "bollinger_bands"
+        chosen = strategy_port.get(name)
+        if chosen is None:
+            available = strategy_port.available()
+            chosen = available.get("bollinger_bands") or next(iter(available.values()), None)
+            if chosen is None:
+                raise RuntimeError("No strategies are registered")
+            logger.warning("strategy %r not found; falling back to %r",
+                           name, chosen.name)
+        overrides = getattr(cfg, "strategy_params", None) or {}
+        return chosen, strategy_port.resolve_settings(chosen, overrides)
 
     def _connect(self):
         broker = self.broker_factory()
@@ -266,47 +285,60 @@ class TradingEngine:
             martingale.clear_cooldown(asset)
             return None
 
+        strategy, settings = self._strategy()
+
         try:
+            # The strategy declares which candle sizes it needs. The primary
+            # one still honours cfg.timeframe so existing configs behave
+            # identically. Secondary timeframes are best-effort: a missing
+            # higher-timeframe filter degrades the signal, it does not fail
+            # the round.
+            wanted = strategy.timeframes() or [cfg.timeframe]
+            primary_tf = wanted[0]
+
             candles = broker.candles(asset, cfg.timeframe, cfg.candle_count)
             if not candles or len(candles) < 2:
                 self._say(f"{asset}: insufficient candle data, skipping")
                 return None
-            df = calculate_bollinger_bands(candles, cfg.bb_period, cfg.bb_std_dev)
+            candles_by_tf = {primary_tf: candles}
 
-            htf = "neutral"
-            try:
-                htf = higher_timeframe_trend(
-                    broker.candles(asset, 300, 20), cfg.bb_period, cfg.bb_std_dev)
-            except Exception as e:
-                logger.warning(f"No 5m trend for {asset}: {e}")
+            for tf in wanted[1:]:
+                try:
+                    candles_by_tf[tf] = broker.candles(asset, tf, 20)
+                except Exception as e:
+                    logger.warning(f"No {tf}s candles for {asset}: {e}")
 
-            result = analyze_signals(df, threshold=threshold, htf_trend=htf)
+            result = strategy.analyze(candles_by_tf, settings)
         except Exception as e:
             logger.error(f"Analysis failed for {asset}: {e}")
             self._emit(EventType.ERROR, message=f"Analysis failed for {asset}: {e}")
             return None
 
-        last = df.iloc[-1]
-        streak_dir, streak = session.bump_streak(asset, result.signal)
-        confirmed = result.signal != "none" and streak >= cfg.confirmation_streak
+        # A strategy scores every candidate; the engine decides whether the
+        # score clears the adaptive threshold, so defence modes stay in one
+        # place rather than being re-implemented per strategy.
+        direction = result.direction if result.strength >= threshold else "none"
+        streak_dir, streak = session.bump_streak(asset, direction)
+        confirmed = direction != "none" and streak >= cfg.confirmation_streak
 
         analysis = {
-            "asset": asset, "payout": payout, "htf_trend": htf,
+            "asset": asset, "payout": payout,
+            "htf_trend": result.factors.get("htf_trend", "neutral"),
             "streak": streak, "confirmed": confirmed,
-            "close": float(last["close"]),
-            "upper_band": float(last["upper_band"]),
-            "middle_band": float(last["middle_band"]),
-            "lower_band": float(last["lower_band"]),
-            **result.to_dict(),
+            "signal": direction, "strength": result.strength,
+            "factors": result.factors.get("factors", result.factors),
+            # Whatever the strategy chose to plot (bands, moving averages,
+            # nothing at all) -- the chart renders what it is given.
+            **{k: float(v) for k, v in result.plot.items()},
         }
         self._emit(EventType.ANALYSIS, **analysis)
         session.record_analysis(asset, analysis)
         self._update_status(assets=session.asset_snapshot())
 
-        if result.signal == "none":
+        if direction == "none":
             return None
         if not confirmed:
-            self._say(f"{asset}: {result.signal.upper()} streak {streak}/"
+            self._say(f"{asset}: {direction.upper()} streak {streak}/"
                       f"{cfg.confirmation_streak}, waiting for confirmation")
             return None
 
@@ -317,11 +349,11 @@ class TradingEngine:
             return None
 
         self._emit(EventType.SIGNAL_CONFIRMED, asset=asset,
-                   direction=result.signal, strength=result.strength, streak=streak)
+                   direction=direction, strength=result.strength, streak=streak)
         martingale.ensure_tracked(asset)
         return {
             "asset": asset,
-            "action": result.signal,
+            "action": direction,
             "amount": martingale.amount_for(asset),
             "payout": current_payout,
             "strength": result.strength,

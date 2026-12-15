@@ -123,7 +123,7 @@ class TestEngineDemoSession(unittest.TestCase):
     """End-to-end: a heavily accelerated demo session through the real engine."""
 
     def test_full_session(self):
-        from iqoption_startup.strategies.bollinger_bands import build_engine
+        from iqoption_startup.runner import build_engine
 
         fd, db_path = tempfile.mkstemp(suffix=".db")
         os.close(fd)

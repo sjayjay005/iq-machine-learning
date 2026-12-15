@@ -32,7 +32,8 @@ from ...domain.indicators import calculate_bollinger_bands
 from ...infrastructure.demo import DemoBroker
 from ...infrastructure.iqoption.broker import IQOptionBroker
 from ...infrastructure.store import Store
-from ...strategies.bollinger_bands import build_engine
+from ...runner import build_engine
+from ...application import strategy_port
 
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
@@ -58,6 +59,8 @@ class SessionRequest(BaseModel):
     demo: bool = False
     speed: Optional[float] = None          # demo acceleration
     time_filter_enabled: Optional[bool] = None
+    strategy: Optional[str] = None         # registered strategy name
+    strategy_params: Optional[dict] = None  # that strategy's overrides
 
 
 class Broadcaster:
@@ -110,24 +113,46 @@ def get_status():
     return json_safe(engine.status())
 
 
+@app.get("/api/strategies")
+def list_strategies():
+    """Everything the navigator needs to render: one entry per strategy
+    discovered in strategies/, with its tunables and their defaults."""
+    out = []
+    for name, strat in sorted(strategy_port.available().items()):
+        out.append({
+            "name": name,
+            "description": strat.description,
+            "timeframes": strat.timeframes(),
+            "params": [{"name": p.name, "default": p.default, "kind": p.kind,
+                        "choices": list(p.choices), "label": p.label or p.name,
+                        "help": p.help}
+                       for p in strat.params()],
+        })
+    return {"strategies": out, "default": "bollinger_bands"}
+
+
 @app.post("/api/session/start")
 def start_session(req: SessionRequest):
     global engine
     if engine and engine.running:
         raise HTTPException(409, "A session is already running")
 
+    if req.strategy and strategy_port.get(req.strategy) is None:
+        known = ", ".join(sorted(strategy_port.available()))
+        raise HTTPException(400, f"Unknown strategy {req.strategy!r}. Available: {known}")
+
     overrides = {k: v for k, v in {
         "amount": req.amount, "max_trades": req.max_trades,
         "min_payout": req.min_payout, "balance_type": req.balance_type,
         "time_filter_enabled": req.time_filter_enabled,
+        "strategy": req.strategy, "strategy_params": req.strategy_params,
     }.items() if v is not None}
     config = StrategyConfig.from_env(market_type=req.market_type, **overrides)
     config.demo = req.demo
-    if not req.demo and config.balance_type == "REAL" and config.market_type != "digital":
-        raise HTTPException(400, (
-            f"Market type '{config.market_type}' uses binary/turbo options, which "
-            "this REAL account cannot trade (every order is rejected). Choose "
-            "'digital', or switch DEFAULT_BALANCE_TYPE to PRACTICE."))
+    # A guard used to reject every non-digital market on a REAL balance here.
+    # It rested on a wrong inference -- see the note in
+    # strategies/bollinger_bands.run_strategy. Orders were timing out inside
+    # the client on deactivated endpoints, not being refused by the broker.
     if req.demo:
         config.speed = req.speed or 60.0    # demo defaults to 60x
         config.time_filter_enabled = False if req.time_filter_enabled is None else config.time_filter_enabled

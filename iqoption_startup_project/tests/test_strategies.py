@@ -9,7 +9,7 @@ from iqoption_startup.domain.indicators import (
     calculate_bollinger_bands, normalize_candles, higher_timeframe_trend,
 )
 from iqoption_startup.domain.signals import analyze_signals
-from iqoption_startup.strategies.bollinger_bands import analyze_bollinger_bands
+from iqoption_startup.runner import analyze_bollinger_bands
 
 
 def make_candles(closes, base=None):

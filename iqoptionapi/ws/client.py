@@ -5,7 +5,61 @@ import logging
 import websocket
 import iqoptionapi.constants as OP_code
 import iqoptionapi.global_value as global_value
-
+from threading import Thread
+from iqoptionapi.ws.received.technical_indicators import technical_indicators
+from iqoptionapi.ws.received.time_sync import time_sync
+from iqoptionapi.ws.received.heartbeat import heartbeat
+from iqoptionapi.ws.received.balances import balances
+from iqoptionapi.ws.received.profile import profile
+from iqoptionapi.ws.received.balance_changed import balance_changed
+from iqoptionapi.ws.received.candles import candles
+from iqoptionapi.ws.received.buy_complete import buy_complete
+from iqoptionapi.ws.received.option import option
+from iqoptionapi.ws.received.position_history import position_history
+from iqoptionapi.ws.received.list_info_data import list_info_data
+from iqoptionapi.ws.received.candle_generated import candle_generated_realtime
+from iqoptionapi.ws.received.candle_generated_v2 import candle_generated_v2
+from iqoptionapi.ws.received.commission_changed import commission_changed
+from iqoptionapi.ws.received.socket_option_opened import socket_option_opened
+from iqoptionapi.ws.received.api_option_init_all_result import api_option_init_all_result
+from iqoptionapi.ws.received.initialization_data import initialization_data
+from iqoptionapi.ws.received.underlying_list import underlying_list
+from iqoptionapi.ws.received.instruments import instruments
+from iqoptionapi.ws.received.financial_information import financial_information
+from iqoptionapi.ws.received.position_changed import position_changed
+from iqoptionapi.ws.received.option_opened import option_opened
+from iqoptionapi.ws.received.option_closed import option_closed
+from iqoptionapi.ws.received.top_assets_updated import top_assets_updated
+from iqoptionapi.ws.received.strike_list import strike_list
+from iqoptionapi.ws.received.api_game_betinfo_result import api_game_betinfo_result
+from iqoptionapi.ws.received.traders_mood_changed import traders_mood_changed
+from iqoptionapi.ws.received.order import order
+from iqoptionapi.ws.received.position import position
+from iqoptionapi.ws.received.positions import positions
+from iqoptionapi.ws.received.order_placed_temp import order_placed_temp
+from iqoptionapi.ws.received.deferred_orders import deferred_orders
+from iqoptionapi.ws.received.history_positions import history_positions
+from iqoptionapi.ws.received.available_leverages import available_leverages
+from iqoptionapi.ws.received.order_canceled import order_canceled
+from iqoptionapi.ws.received.position_closed import position_closed
+from iqoptionapi.ws.received.overnight_fee import overnight_fee
+from iqoptionapi.ws.received.api_game_getoptions_result import api_game_getoptions_result
+from iqoptionapi.ws.received.sold_options import sold_options
+from iqoptionapi.ws.received.tpsl_changed import tpsl_changed
+from iqoptionapi.ws.received.auto_margin_call_changed import auto_margin_call_changed
+from iqoptionapi.ws.received.digital_option_placed import digital_option_placed
+from iqoptionapi.ws.received.result import result
+from iqoptionapi.ws.received.instrument_quotes_generated import instrument_quotes_generated
+from iqoptionapi.ws.received.training_balance_reset import training_balance_reset
+from iqoptionapi.ws.received.socket_option_closed import socket_option_closed
+from iqoptionapi.ws.received.live_deal_binary_option_placed import live_deal_binary_option_placed
+from iqoptionapi.ws.received.live_deal_digital_option import live_deal_digital_option
+from iqoptionapi.ws.received.leaderboard_deals_client import leaderboard_deals_client
+from iqoptionapi.ws.received.live_deal import live_deal
+from iqoptionapi.ws.received.user_profile_client import user_profile_client
+from iqoptionapi.ws.received.leaderboard_userinfo_deals_client import leaderboard_userinfo_deals_client
+from iqoptionapi.ws.received.client_price_generated import client_price_generated
+from iqoptionapi.ws.received.users_availability import users_availability
 
 
 class WebsocketClient(object):
@@ -21,244 +75,116 @@ class WebsocketClient(object):
             self.api.wss_url, on_message=self.on_message,
             on_error=self.on_error, on_close=self.on_close,
             on_open=self.on_open)
-    def dict_queue_add(self,dict,maxdict,key1,key2,key3,value):
+
+    def dict_queue_add(self, dict, maxdict, key1, key2, key3, value):
         if key3 in dict[key1][key2]:
-                    dict[key1][key2][key3]=value
+            dict[key1][key2][key3] = value
         else:
             while True:
                 try:
-                    dic_size=len(dict[key1][key2])
-                except (KeyError, TypeError) as e:
-                    logger = logging.getLogger(__name__)
-                    logger.debug(f"Dictionary structure not as expected: {e}")
-                    dic_size=0
-                if dic_size<maxdict:
-                    dict[key1][key2][key3]=value
+                    dic_size = len(dict[key1][key2])
+                except:
+                    dic_size = 0
+                if dic_size < maxdict:
+                    dict[key1][key2][key3] = value
                     break
                 else:
-                    #del mini key
-                    del dict[key1][key2][sorted(dict[key1][key2].keys(), reverse=False)[0]]
+                    # del mini key
+                    del dict[key1][key2][sorted(
+                        dict[key1][key2].keys(), reverse=False)[0]]
 
-    def on_message(self, ws, message=None):
+    def api_dict_clean(self, obj):
+        if len(obj) > 5000:
+            for k in obj.keys():
+                del obj[k]
+                break
+
+    def on_message(self, wss, message):  # pylint: disable=unused-argument
         """Method to process websocket messages."""
-        # websocket-client < 1.0 invokes bound callbacks without the ws arg,
-        # so the message arrives in the first parameter; >= 1.0 passes both.
-        if message is None:
-            message = ws
         global_value.ssl_Mutual_exclusion = True
         logger = logging.getLogger(__name__)
+        logger.debug(message)
 
-        try:
-            # Check if message is a WebSocketApp object (which happens sometimes)
-            if isinstance(message, websocket.WebSocketApp):
-                logger.error("Received WebSocketApp object as message")
-                logger.debug(f"Raw message: {message}")
-                global_value.ssl_Mutual_exclusion = False
-                return
+        message = json.loads(str(message))
 
-            # Handle binary messages
-            if isinstance(message, bytes):
-                try:
-                    message = message.decode('utf-8')
-                except UnicodeDecodeError as e:
-                    logger.error(f"Failed to decode binary message: {e}")
-                    logger.debug(f"Raw binary message: {message}")
-                    global_value.ssl_Mutual_exclusion = False
-                    return
 
-            # Log raw message for debugging
-            logger.debug(f"Raw message received: {message}")
+        technical_indicators(self.api, message, self.api_dict_clean)
+        time_sync(self.api, message)
+        heartbeat(self.api, message)
+        balances(self.api, message)
+        profile(self.api, message)
+        balance_changed(self.api, message)
+        candles(self.api, message)
+        buy_complete(self.api, message)
+        option(self.api, message)
+        position_history(self.api, message)
+        list_info_data(self.api, message)
+        candle_generated_realtime(self.api, message, self.dict_queue_add)
+        candle_generated_v2(self.api, message, self.dict_queue_add)
+        commission_changed(self.api, message)
+        socket_option_opened(self.api, message)
+        api_option_init_all_result(self.api, message)
+        initialization_data(self.api, message)
+        underlying_list(self.api, message)
+        instruments(self.api, message)
+        financial_information(self.api, message)
+        position_changed(self.api, message)
+        option_opened(self.api, message)
+        option_closed(self.api, message)
+        top_assets_updated(self.api, message)
+        strike_list(self.api, message)
+        api_game_betinfo_result(self.api, message)
+        traders_mood_changed(self.api, message)
+         # ------for forex&cfd&crypto..
+        order_placed_temp(self.api, message)
+        order(self.api, message)
+        position(self.api, message)
+        positions(self.api, message)
+        order_placed_temp(self.api, message)
+        deferred_orders(self.api, message)
+        history_positions(self.api, message)
+        available_leverages(self.api, message)
+        order_canceled(self.api, message)
+        position_closed(self.api, message)
+        overnight_fee(self.api, message)
+        api_game_getoptions_result(self.api, message)
+        sold_options(self.api, message)
+        tpsl_changed(self.api, message)
+        auto_margin_call_changed(self.api, message)
+        digital_option_placed(self.api, message, self.api_dict_clean)
+        result(self.api, message)
+        instrument_quotes_generated(self.api, message)
+        training_balance_reset(self.api, message)
+        socket_option_closed(self.api, message)
+        live_deal_binary_option_placed(self.api, message)
+        live_deal_digital_option(self.api, message)
+        leaderboard_deals_client(self.api, message)
+        live_deal(self.api, message)
+        user_profile_client(self.api, message)
+        leaderboard_userinfo_deals_client(self.api, message)
+        users_availability(self.api, message)
+        client_price_generated(self.api, message)
 
-            # Check if message is empty or whitespace
-            if not message or (isinstance(message, str) and message.isspace()):
-                logger.error("Received empty message from websocket")
-                global_value.ssl_Mutual_exclusion = False
-                return
-
-            # Handle string messages that might be already JSON
-            if isinstance(message, str):
-                try:
-                    if message.startswith('{') or message.startswith('['):
-                        parsed_message = json.loads(message)
-                    else:
-                        logger.error(f"Invalid JSON format: {message[:100]}...")
-                        global_value.ssl_Mutual_exclusion = False
-                        return
-                except json.JSONDecodeError as e:
-                    logger.error(f"JSON decode error: {e}")
-                    logger.debug(f"Failed message: {message[:100]}...")
-                    global_value.ssl_Mutual_exclusion = False
-                    return
-            else:
-                logger.error(f"Unexpected message type: {type(message)}")
-                global_value.ssl_Mutual_exclusion = False
-                return
-
-            # Validate message structure
-            if not isinstance(parsed_message, dict) or "name" not in parsed_message:
-                logger.error("Message missing required 'name' field")
-                logger.debug(f"Invalid message structure: {parsed_message}")
-                global_value.ssl_Mutual_exclusion = False
-                return
-
-            # Process the parsed message
-            message = parsed_message  # Replace the raw message with parsed version
-
-            if message["name"] == "timeSync":
-                self.api.timesync.server_timestamp = message["msg"]
-            elif message["name"] == "profile":
-                self.api.profile.msg = message["msg"]
-                # Set balance_id if not already set
-                try:
-                    if global_value.balance_id is None:
-                        for balance in message["msg"]["balances"]:
-                            if balance["type"] == 4:  # Practice account
-                                global_value.balance_id = balance["id"]
-                                break
-                        if global_value.balance_id is None and len(message["msg"]["balances"]) > 0:
-                            # If no practice account found, use the first balance
-                            global_value.balance_id = message["msg"]["balances"][0]["id"]
-
-                    # Also set the balance_id in the profile object
-                    self.api.profile.balance_id = message["msg"]["balance_id"]
-                except Exception as e:
-                    logger = logging.getLogger(__name__)
-                    logger.debug(f"Error setting profile balance_id: {e}")
-            elif message["name"] == "candles":
-                # The server returns the list under "candles"; older builds
-                # used "data". Accept either, so a key rename can't silently
-                # strand every get_candles call in its 30s timeout.
-                msg = message["msg"]
-                if isinstance(msg, dict):
-                    candles = msg.get("candles", msg.get("data"))
-                else:
-                    candles = msg
-                if candles is None:
-                    logger = logging.getLogger(__name__)
-                    logger.error("candles frame carried no recognised payload "
-                                 f"key: {list(msg) if isinstance(msg, dict) else type(msg)}")
-                else:
-                    self.api.candles.candles_data = candles
-            elif message["name"] == "balance":
-                balance = message["msg"]
-                if isinstance(balance, dict):
-                    self.api.profile.balance = balance
-            elif message["name"] == "balances":
-                self.api.balances_raw = message
-            elif message["name"] == "instruments":
-                self.api.instruments = message
-            elif message["name"] == "financial-information":
-                self.api.financial_information = message
-            elif message["name"] == "position-changed":
-                self.api.position_changed = message
-            elif message["name"] == "option":
-                self.api.order_data = message
-            elif message["name"] == "positions":
-                self.api.positions = message
-            elif message["name"] == "position":
-                self.api.position = message
-            elif message["name"] == "deferred-orders":
-                self.api.deferred_orders = message
-            elif message["name"] == "position-history":
-                self.api.position_history = message
-            elif message["name"] == "history-positions":
-                self.api.position_history_v2 = message
-            elif message["name"] == "available-leverages":
-                self.api.available_leverages = message
-            elif message["name"] == "order-canceled":
-                self.api.order_canceled = message
-            elif message["name"] == "position-closed":
-                self.api.close_position_data = message
-            elif message["name"] == "overnight-fee":
-                self.api.overnight_fee = message
-            # These three store the message BODY, not the envelope: every
-            # consumer in stable_api indexes the payload directly
-            # (get_all_init reads ["isSuccessful"], get_all_open_time reads
-            # ["binary"]["actives"], get_digital_underlying_list_data reads
-            # ["underlying"]). Storing the whole frame makes those raise into
-            # a bare `except: pass` and spin on "late 30 sec" forever.
-            elif message["name"] == "api_option_init_all_result":
-                self.api.api_option_init_all_result = message.get("msg", message)
-            elif message["name"] == "initialization-data":
-                self.api.api_option_init_all_result_v2 = message.get("msg", message)
-            elif message["name"] == "underlying-list":
-                self.api.underlying_list_data = message.get("msg", message)
-            elif message["name"] == "strike-list":
-                self.api.strike_list = message
-            elif message["name"] == "api_game_getoptions_result":
-                self.api.api_game_getoptions_result = message
-            elif message["name"] == "sold-options":
-                self.api.sold_options_respond = message
-            elif message["name"] == "tpsl-changed":
-                self.api.tpsl_changed_respond = message
-            elif message["name"] == "auto-margin-call-changed":
-                self.api.auto_margin_call_changed_respond = message
-            elif message["name"] == "digital-option-placed":
-                self.api.digital_option_placed_id = message["msg"]["id"]
-            elif message["name"] == "result":
-                self.api.result = message
-            elif message["name"] == "instrument-quotes-generated":
-                try:
-                    active_id = message["msg"]["active"]
-                    active = list(OP_code.ACTIVES.keys())[list(OP_code.ACTIVES.values()).index(active_id)]
-                    size = message["msg"]["size"]
-                    self.api.instrument_quites_generated_timestamp[active][size] = message["msg"]["timestamp"]
-                    self.api.instrument_quites_generated_data[active][size] = message["msg"]["quotes"]
-                    self.api.instrument_quotes_generated_raw_data[active][size] = message
-                except:
-                    pass
-            elif message["name"] == "training-balance-reset":
-                self.api.training_balance_reset_request = message["msg"]["isSuccessful"]
-            elif message["name"] == "leaderboard-deals-client":
-                self.api.leaderboard_deals_client = message["msg"]
-            elif message["name"] == "commission-changed":
-                try:
-                    instrument_type = message["msg"]["instrument_type"]
-                    active_id = message["msg"]["active_id"]
-                    active = list(OP_code.ACTIVES.keys())[list(OP_code.ACTIVES.values()).index(active_id)]
-                    self.api.subscribe_commission_changed_data[instrument_type][active] = message["msg"]["commission"]["value"]
-                except:
-                    pass
-            elif message["name"] == "user-profile-client":
-                self.api.user_profile_client = message["msg"]
-            elif message["name"] == "leaderboard-userinfo-deals-client":
-                self.api.leaderboard_userinfo_deals_client = message["msg"]
-            elif message["name"] == "users-availability":
-                self.api.users_availability = message["msg"]
-
-        except Exception as e:
-            logger.error(f"Unexpected error in on_message: {e}")
-            logger.debug(f"Message that caused error: {message}")
-            global_value.ssl_Mutual_exclusion = False
-            return
-        finally:
-            global_value.ssl_Mutual_exclusion = False
-
+        global_value.ssl_Mutual_exclusion = False
 
     @staticmethod
-    def on_error(ws, error): # pylint: disable=unused-argument
+    def on_error(wss, error):  # pylint: disable=unused-argument
         """Method to process websocket errors."""
         logger = logging.getLogger(__name__)
         logger.error(error)
-
-        # Check if the error is related to receiving HTML instead of websocket handshake
-        error_str = str(error)
-        if "Handshake status" in error_str and "<!doctype html>" in error_str:
-            logger.error("Received HTML page instead of websocket handshake. The websocket endpoint might be incorrect.")
-            global_value.websocket_error_reason = "Received HTML page instead of websocket handshake. The websocket endpoint might be incorrect."
-        else:
-            global_value.websocket_error_reason = error_str
-
+        global_value.websocket_error_reason = str(error)
         global_value.check_websocket_if_error = True
+
     @staticmethod
-    def on_open(ws): # pylint: disable=unused-argument
+    def on_open(wss):  # pylint: disable=unused-argument
         """Method to process websocket open."""
         logger = logging.getLogger(__name__)
         logger.debug("Websocket client connected.")
-        global_value.check_websocket_if_connect=1
+        global_value.check_websocket_if_connect = 1
+
     @staticmethod
-    def on_close(ws, close_status_code=None, close_msg=None): # pylint: disable=unused-argument
+    def on_close(wss, close_status_code=None, close_msg=None):  # pylint: disable=unused-argument
         """Method to process websocket close."""
         logger = logging.getLogger(__name__)
         logger.debug("Websocket connection closed.")
-        global_value.check_websocket_if_connect=0
+        global_value.check_websocket_if_connect = 0

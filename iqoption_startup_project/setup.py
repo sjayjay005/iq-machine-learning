@@ -21,7 +21,9 @@ setup(
         "numpy>=1.24.3",
         "urllib3>=1.26.16,<2.0.0",
         "requests>=2.28.2",
-        "websocket-client>=1.5.1",
+        # >=1.9.0: the maintained client's callbacks use the websocket-client
+        # 1.x signatures. On 0.x they recurse until the stack overflows.
+        "websocket-client>=1.9.0",
         "python-dateutil>=2.8.2",
         "pytz>=2023.3",
         "fastapi>=0.110",
