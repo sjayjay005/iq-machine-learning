@@ -1,4 +1,8 @@
-git+https://github.com/Lu-Yi-Hsun/iqoptionapi.git@master#egg=iqoptionapi
+# The API client vendored in this repo's root, NOT upstream. The vendored
+# copy carries fixes upstream does not have (see iqoptionapi/ws/client.py),
+# so installing from GitHub silently reintroduces the candle timeouts and
+# the get_all_init spin. Path is relative to this file's directory.
+-e ..
 python-dotenv>=0.21.1
 pandas>=1.5.3
 numpy>=1.24.3
