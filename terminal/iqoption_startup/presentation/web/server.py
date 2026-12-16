@@ -175,7 +175,25 @@ def stop_session():
 
 @app.get("/api/sessions")
 def list_sessions(limit: int = 50):
-    return store.sessions(limit)
+    return [_with_strategy(s) for s in store.sessions(limit)]
+
+
+def _strategy_of(session):
+    """Strategy name out of a session's stored config.
+
+    Sessions recorded before strategies became pluggable have no such key,
+    so they report an em dash rather than being dropped from a filter.
+    """
+    try:
+        return json.loads(session.get("config_json") or "{}").get("strategy") or "—"
+    except (ValueError, TypeError):
+        return "—"
+
+
+def _with_strategy(session):
+    out = dict(session)
+    out["strategy"] = _strategy_of(session)
+    return out
 
 
 @app.get("/api/sessions/{session_id}")
@@ -193,7 +211,12 @@ def get_session(session_id: str):
 
 @app.get("/api/trades")
 def list_trades(limit: int = 200):
-    return store.trades(limit=limit)
+    """Trades carry only a session_id, so resolve each one's strategy from
+    its session. One lookup table, not a query per row."""
+    trades = store.trades(limit=limit)
+    by_session = {s["id"]: _strategy_of(s) for s in store.sessions(500)}
+    return [dict(t, strategy=by_session.get(t.get("session_id"), "—"))
+            for t in trades]
 
 
 @app.get("/api/analytics")

@@ -67,7 +67,7 @@ iq-machine-learning/
 │   ├── stable_api.py             # Main entry point
 │   ├── http/                     # REST communication
 │   └── ws/                       # WebSocket real-time streams
-├── iqoption_startup_project/     # Ready-to-run trading application
+├── terminal/     # Ready-to-run trading application
 │   ├── iqoption_startup/
 │   │   ├── strategies/           # Bollinger Bands + Martingale
 │   │   ├── api/                  # Connection management
@@ -87,7 +87,7 @@ Covered topics: account management, binary options, digital options, forex/stock
 
 ## Trading Application
 
-`iqoption_startup_project/` is a complete trading application with a CLI, Bollinger Bands strategy, and a Martingale risk simulator. See its [README](iqoption_startup_project/README.md) for setup and usage.
+`terminal/` is a complete trading application with a CLI, Bollinger Bands strategy, and a Martingale risk simulator. See its [README](terminal/README.md) for setup and usage.
 
 ## SMS Verification
 

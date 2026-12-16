@@ -11,7 +11,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
 # For the startup project:
-pip install -e iqoption_startup_project/
+pip install -e terminal/
 ```
 
 ## Running Tests
@@ -21,10 +21,10 @@ pip install -e iqoption_startup_project/
 python -m pytest tests/
 
 # Startup project tests
-python -m pytest iqoption_startup_project/tests/
+python -m pytest terminal/tests/
 ```
 
-Tests that require a live IQ Option connection will need valid credentials in `iqoption_startup_project/.env` (copy from `.env.example`).
+Tests that require a live IQ Option connection will need valid credentials in `terminal/.env` (copy from `.env.example`).
 
 ## Making Changes
 

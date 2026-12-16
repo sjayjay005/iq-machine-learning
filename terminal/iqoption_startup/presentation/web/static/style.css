@@ -125,6 +125,7 @@ body {
 /* ------------------------------------------------------------ left panel */
 
 .side-left {
+  min-height: 0;
   grid-area: left;
   background: var(--surface-1);
   border-right: 1px solid var(--line-soft);
@@ -203,12 +204,60 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 
 /* ---------------------------------------------------------------- centre */
 
+/* min-height: 0 everywhere a scroll container sits inside grid or flex.
+   Both default items to min-height: auto, so a child with overflow-y
+   grows to fit its content instead of scrolling -- which pushed the
+   terminal (and the History tab) off the bottom of the window. */
 .centre {
   grid-area: centre;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
+
+/* Session bar: which trading window is open right now, in SAST. */
+.sessionbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-soft);
+  flex-wrap: wrap;
+}
+.clock {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.clock-tz {
+  font-size: 10px;
+  letter-spacing: .08em;
+  color: var(--ink-3);
+  margin-right: var(--s2);
+}
+.window-label { font-size: 12px; font-weight: 500; }
+.window-label.peak { color: var(--up); }
+.window-label.thin { color: var(--warn); }
+.window-label.closed { color: var(--down); }
+
+.sessions { display: flex; gap: var(--s1); margin-left: auto; }
+.session-chip {
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+/* Open state carries a dot as well as a colour, so it does not rely on
+   colour alone (WCAG 1.4.1). */
+.session-chip.open { border-color: var(--up); color: var(--up); }
+.next-change { color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
 
 .tabbar {
   display: flex;
@@ -242,6 +291,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 .itab.put  { border-bottom-color: var(--down); }
 
 .charts {
+  min-height: 0;
   flex: 1 1 auto;
   overflow-y: auto;
   padding: var(--s3);
@@ -285,6 +335,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 /* ----------------------------------------------------------- trade panel */
 
 .side-right {
+  min-height: 0;
   grid-area: right;
   background: var(--surface-1);
   border-left: 1px solid var(--line-soft);
@@ -329,6 +380,52 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 .chip.stopped { background: var(--warn); border-color: var(--warn); color: #1a1205; }
 
 .field-block { display: block; }
+
+/* Account switch: practice vs real. Real is red and stays red, because
+   the difference between the two is the only irreversible thing here. */
+.segmented {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  overflow: hidden;
+}
+.seg {
+  flex: 1 1 0;
+  padding: var(--s2);
+  border: 0;
+  background: var(--bg);
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mode {
+  flex: 1 1 0;
+  padding: var(--s2);
+  border: 0;
+  background: var(--bg);
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mode:hover { background: var(--surface-2); color: var(--ink-2); }
+.mode.active { background: var(--surface-3); color: var(--ink); }
+.mode-live.active { background: var(--accent); color: #fff; }
+
+.seg:hover { background: var(--surface-2); color: var(--ink-2); }
+.seg.active { background: var(--surface-3); color: var(--ink); }
+.seg-real.active { background: var(--down); color: #fff; }
+.seg:disabled { opacity: .4; cursor: default; }
+
+.acct-warn {
+  margin: var(--s2) 0 0;
+  color: var(--down);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
 
 .field-label {
   display: block;
@@ -456,6 +553,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 /* -------------------------------------------------------------- terminal */
 
 .terminal {
+  min-height: 0;
   grid-area: term;
   background: var(--surface-1);
   border-top: 1px solid var(--line-soft);
@@ -485,8 +583,48 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
 .tabs-spacer { flex: 1 1 auto; }
 
-.tabbody { flex: 1 1 auto; overflow: hidden; }
-.tabpane { display: none; height: 100%; overflow-y: auto; padding: var(--s2) var(--s4); }
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line-soft);
+}
+.toolbar input[type=search] {
+  flex: 1 1 auto;
+  min-width: 90px;
+  padding: var(--s1) var(--s2);
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+.toolbar select { width: auto; min-width: 118px; font-family: var(--sans); }
+.toolbar-count { color: var(--ink-3); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+
+.btn-clear {
+  flex: 0 0 auto;
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+.btn-clear:hover { background: var(--surface-3); color: var(--ink); border-color: var(--accent); }
+
+/* Sortable headers: the arrow marks direction so sort state is not
+   conveyed by position alone. */
+.grid th.sortable { cursor: pointer; user-select: none; }
+.grid th.sortable:hover { color: var(--ink-2); }
+.grid th .arrow { margin-left: var(--s1); opacity: .9; }
+
+.tabbody { flex: 1 1 auto; overflow: hidden; min-height: 0; }
+.tabpane { display: none; height: 100%; overflow-y: auto; min-height: 0; padding: var(--s2) var(--s4); }
 .tabpane.active { display: block; }
 
 #journal { font-family: var(--mono); font-size: 11.5px; line-height: 1.6; }

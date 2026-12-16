@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
-- `iqoption_startup_project/` — full trading application with CLI, Bollinger Bands strategy, and Martingale simulator
+- `terminal/` — full trading application with CLI, Bollinger Bands strategy, and Martingale simulator
 - `docs/strategies/` — strategy reference documentation (Bollinger Bands and Martingale)
 - `CONTRIBUTING.md` — contribution guidelines
 - SMS verification support in the API connection flow

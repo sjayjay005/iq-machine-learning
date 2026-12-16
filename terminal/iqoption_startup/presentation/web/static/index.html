@@ -61,6 +61,14 @@
 
 <!-- CENTRE -->
 <main class="centre">
+  <div class="sessionbar">
+    <span class="clock" id="sastClock">--:--</span>
+    <span class="clock-tz">SAST</span>
+    <span class="window-label" id="windowLabel">–</span>
+    <span class="sessions" id="sessionChips"></span>
+    <span class="next-change" id="nextChange"></span>
+  </div>
+
   <div class="tabbar" id="instrumentTabs"></div>
   <div class="charts" id="charts">
     <p class="empty" id="chartsEmpty">Start a session — a chart appears per watched asset.</p>
@@ -73,6 +81,25 @@
     <span class="acct-label">Balance</span>
     <span class="acct-value" id="balance">–</span>
     <span class="chip" id="balanceMode">–</span>
+  </div>
+
+  <div class="field-block">
+    <span class="field-label">Mode</span>
+    <div class="segmented" id="modeSwitch">
+      <button type="button" class="mode active" data-mode="sim">Simulator</button>
+      <button type="button" class="mode mode-live" data-mode="live">Live</button>
+    </div>
+  </div>
+
+  <div class="field-block">
+    <span class="field-label">Account</span>
+    <div class="segmented" id="acctSwitch">
+      <button type="button" class="seg active" data-balance="PRACTICE">Practice</button>
+      <button type="button" class="seg seg-real" data-balance="REAL">Real</button>
+    </div>
+    <p class="acct-warn" id="acctWarn" hidden>
+      Real money. Orders placed here cannot be undone.
+    </p>
   </div>
 
   <div class="field-block">
@@ -124,6 +151,19 @@
     <span class="tabs-spacer"></span>
     <span class="chip" id="state">idle</span>
   </nav>
+
+  <div class="toolbar">
+    <input id="fltText" type="search" placeholder="Filter…" aria-label="Filter rows">
+    <select id="fltStrategy" aria-label="Filter by strategy"><option value="">All strategies</option></select>
+    <select id="fltResult" aria-label="Filter by result">
+      <option value="">All results</option>
+      <option value="win">Wins</option>
+      <option value="lose">Losses</option>
+      <option value="tie">Ties</option>
+    </select>
+    <span class="toolbar-count" id="fltCount"></span>
+    <button type="button" id="btnClear" class="btn-clear">Clear</button>
+  </div>
   <div class="tabbody">
     <div class="tabpane active" id="journal"></div>
     <div class="tabpane" id="tradesTab"><table class="grid" id="tradesGrid"></table></div>
